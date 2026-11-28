@@ -32,6 +32,7 @@ export type PlannedRow = {
   description: string | null;
   target_distance_meters: number | null;
   target_duration_seconds: number | null;
+  target_pace_seconds_per_km?: number | null;
   training_factor: string | null;
   season_blocks?: { name: string } | null;
   /** K1: repgrupperna på passet. `?? []` överallt den här läses — en saknad
@@ -252,6 +253,21 @@ export function PlannedSessions({
                 name="target_duration_min"
                 defaultValue={
                   p.target_duration_seconds ? Math.round(p.target_duration_seconds / 60) : ""
+                }
+                className={`${inputClass} w-28`}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              Fart (min/km)
+              <input
+                type="text"
+                inputMode="decimal"
+                name="target_pace"
+                placeholder="4:00"
+                defaultValue={
+                  p.target_pace_seconds_per_km
+                    ? `${Math.floor(p.target_pace_seconds_per_km / 60)}:${String(Math.round(p.target_pace_seconds_per_km % 60)).padStart(2, "0")}`
+                    : ""
                 }
                 className={`${inputClass} w-28`}
               />

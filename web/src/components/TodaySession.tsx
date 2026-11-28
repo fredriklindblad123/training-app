@@ -1,5 +1,6 @@
 import { formatKm } from "@/lib/format";
 import { BeltForPass } from "@/components/BeltForPass";
+import { TreadmillBadge, isTreadmillPass } from "@/components/TreadmillBadge";
 import type { BandOption } from "@/lib/treadmill-options";
 import Link from "next/link";
 import { pairPlanDone } from "@/lib/pair-plan";
@@ -225,6 +226,9 @@ export function TodaySession({
                     <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: workoutTypeColorVar(p.workout_type) ?? "var(--ink-3)" }} />
                     <span className="display text-[1.375rem] leading-tight font-bold text-[var(--foreground)]">{p.title ?? pLabel}</span>
                   </span>
+                  {isTreadmillPass(`${p.title ?? ""} ${p.description ?? ""}`, plannedBands[p.id]) && (
+                    <TreadmillBadge bandName={bands.find((b) => b.id === plannedBands[p.id])?.name} />
+                  )}
                   <span className="tabular text-[0.9375rem] text-[var(--ink-2)]">
                     {[p.title ? pLabel : null, detail].filter(Boolean).join(" · ")}
                   </span>
@@ -300,13 +304,14 @@ export function TodaySession({
             ({ plan, done: d }) =>
               plan &&
               !d &&
-              plan.workout_type !== "strength" &&
-              plan.workout_type !== "rest" &&
-              // Utan mätta band: bara pass som nämner löpband (se BeltForPass).
-              (bands.length > 0 || /löpband|\bband\b|treadmill/i.test(`${plan.title ?? ""} ${plan.description ?? ""}`)),
+              plan.workout_type !== "rest",
           )
           .map(({ plan }) => (
-            <div key={plan!.id} className="border-t border-[var(--line)] px-4 py-3">
+            <div key={plan!.id} className="flex flex-col gap-2 border-t border-[var(--line)] px-4 py-3">
+              {/* Löparen justerar sitt eget pass i dagvyn (2026-11-29). */}
+              <a href={`${href}#andra-dagen`} className="self-start text-sm text-[var(--ink-2)] underline underline-offset-2">
+                Justera passet
+              </a>
               <BeltForPass
                 plannedId={plan!.id}
                 targetPace={plan!.target_pace_seconds_per_km ?? null}

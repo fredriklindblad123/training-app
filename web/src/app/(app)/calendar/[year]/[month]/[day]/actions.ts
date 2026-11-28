@@ -364,6 +364,21 @@ export async function saveTestLt2(formData: FormData) {
  * extrapass för en enskild löpare har inga syskon. Genomförda rader rörs
  * aldrig; de är historik.
  */
+/** Passen en ändring ska gälla (2026-11-29). En tränare ändrar hela passet,
+ * alla löpare på samma plats (passSiblingIds). En löpare ändrar bara sitt
+ * eget, och ett planerat pass blir då handjusterat ("modified") så att
+ * tränarens ändringar i veckomönstret inte skriver över det. */
+async function editTargets(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  workoutId: string,
+): Promise<string[]> {
+  const { data: me } = await supabase.from("profiles").select("role").eq("id", userId).maybeSingle();
+  if (me?.role === "coach") return passSiblingIds(supabase, workoutId);
+  await supabase.from("planned_workouts").update({ status: "modified" }).eq("id", workoutId).eq("status", "planned");
+  return [workoutId];
+}
+
 async function passSiblingIds(
   supabase: Awaited<ReturnType<typeof createClient>>,
   workoutId: string,
@@ -411,14 +426,28 @@ export async function updatePlannedWorkout(formData: FormData) {
   const distanceRaw = formData.get("target_distance_km") as string;
   const durationRaw = formData.get("target_duration_min") as string;
 
+  /* En löpare som justerar sitt eget pass (2026-11-29, begärt) ändrar bara
+     sin egen rad, och raden blir handjusterad ("modified"): tränarens senare
+     ändringar i veckomönstret rör inte handjusterade pass (blockplan/actions).
+     En tränare redigerar som förut hela passet, alla löpare på samma plats. */
+  const { data: me } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
+  const isCoach = me?.role === "coach";
+  const { data: current } = await supabase.from("planned_workouts").select("status").eq("id", workoutId).maybeSingle();
+
   // Syskonen slås upp INNAN uppdateringen: formuläret kan flytta passet till
   // en annan slot, och då matchar den gamla nyckeln inte längre.
-  const ids = await passSiblingIds(supabase, workoutId);
+  const ids = isCoach ? await passSiblingIds(supabase, workoutId) : [workoutId];
   if (ids.length === 0) return;
+
+  const paceRaw = ((formData.get("target_pace") as string) || "").trim();
+  const paceMatch = paceRaw.match(/^(\d{1,2})[:.,](\d{2})$/);
+  const paceSeconds = paceMatch ? Number(paceMatch[1]) * 60 + Number(paceMatch[2]) : null;
 
   await supabase
     .from("planned_workouts")
     .update({
+      ...(isCoach || current?.status !== "planned" ? {} : { status: "modified" }),
+      ...(formData.has("target_pace") ? { target_pace_seconds_per_km: paceSeconds } : {}),
       workout_type: workoutType,
       slot: Number(formData.get("slot")) || 1,
       title: ((formData.get("title") as string) || "").trim() || null,
@@ -500,7 +529,7 @@ export async function addPlannedRepGroup(formData: FormData) {
 
   // Repgruppen hör till PASSET, inte till en enskild löpare — den läggs in
   // för alla som är taggade till det. Se passSiblingIds ovan.
-  const ids = await passSiblingIds(supabase, workoutId);
+  const ids = await editTargets(supabase, user.id, workoutId);
   if (ids.length === 0) return;
 
   await supabase.from("planned_rep_groups").insert(
@@ -537,7 +566,7 @@ export async function updatePlannedRepGroup(formData: FormData) {
     .maybeSingle();
   if (!group) return;
 
-  const ids = await passSiblingIds(supabase, group.planned_workout_id as string);
+  const ids = await editTargets(supabase, user.id, group.planned_workout_id as string);
   await supabase
     .from("planned_rep_groups")
     .update(fields)
@@ -570,7 +599,7 @@ export async function deletePlannedRepGroup(formData: FormData) {
 
   // Samma resonemang som vid uppdatering: gruppen hör till passet, så den
   // tas bort för alla löpare på det.
-  const ids = await passSiblingIds(supabase, group.planned_workout_id as string);
+  const ids = await editTargets(supabase, user.id, group.planned_workout_id as string);
   await supabase
     .from("planned_rep_groups")
     .delete()

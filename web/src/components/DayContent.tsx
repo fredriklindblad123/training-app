@@ -13,6 +13,8 @@ import Link from "next/link";
 import { loadLactateTests } from "@/lib/lactate-tests";
 import { loadBandOptions, loadPlannedTreadmills } from "@/lib/treadmill-options";
 import { BeltForPass } from "@/components/BeltForPass";
+import { OpenOnHash } from "@/components/OpenOnHash";
+import { TreadmillBadge, isTreadmillPass } from "@/components/TreadmillBadge";
 import type { ActivityCategory } from "@/lib/categories";
 import {
   saveManualActivity,
@@ -470,6 +472,11 @@ export async function DayContent({
                           {p.title || typeLabel(p.workout_type)}
                         </span>
                       </span>
+                      {isTreadmillPass(`${p.title ?? ""} ${p.description ?? ""}`, dayPlannedBands.get(p.id as string)) && (
+                        <span className="pl-4">
+                          <TreadmillBadge bandName={dayBands.find((b) => b.id === dayPlannedBands.get(p.id as string))?.name} />
+                        </span>
+                      )}
                       {p.description && (
                         <p className="line-clamp-4 pl-4 text-sm whitespace-pre-line text-[var(--ink-2)]">{p.description}</p>
                       )}
@@ -482,6 +489,11 @@ export async function DayContent({
                               ? "Planerat"
                               : "Planerat · inte gjort ännu"}
                       </span>
+                      {planStatus !== "missed" && p.workout_type !== "rest" && (
+                        <a href="#andra-dagen" className="mt-1 self-start pl-4 text-sm text-[var(--ink-2)] underline underline-offset-2">
+                          Justera passet
+                        </a>
+                      )}
                       {planStatus !== "missed" && p.workout_type !== "strength" && p.workout_type !== "rest" && (
                         <div className="mt-2 pl-4">
                           <BeltForPass
@@ -752,7 +764,8 @@ export async function DayContent({
       </section>
 
       {/* ---------------- Ändra ---------------- */}
-      <details className={`group ${card}`}>
+      <OpenOnHash id="andra-dagen" />
+      <details id="andra-dagen" className={`group scroll-mt-20 ${card}`}>
         <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 font-semibold text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
           Ändra dagen
           <span aria-hidden className="text-[var(--ink-3)] transition-transform group-open:rotate-90">›</span>

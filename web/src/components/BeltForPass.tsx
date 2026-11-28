@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { fieldClass } from "@/components/ui/controls";
 import { kmhToPace, paceToKmh, parseBeltSpeed, setKmhFor } from "@/lib/treadmill";
 import type { BandOption } from "@/lib/treadmill-options";
 import { setPlannedTreadmill } from "@/app/(app)/lopband/actions";
+import { TREADMILL_TEXT } from "@/components/TreadmillBadge";
 
 /* Löpband för ett planerat pass (2026-11-29, begärt).
  *
@@ -51,8 +53,9 @@ export function BeltForPass({
   const [other, setOther] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const router = useRouter();
   if (bands.length === 0) {
-    if (!/löpband|\bband\b|treadmill/i.test(passText)) return null;
+    if (!TREADMILL_TEXT.test(passText)) return null;
     return (
       <p className="text-sm text-[var(--ink-2)]">
         Passet går på löpband, men inget band är mätt än.{" "}
@@ -74,13 +77,14 @@ export function BeltForPass({
     start(async () => {
       const res = await setPlannedTreadmill(plannedId, id || null);
       if (!res.ok) setError(`${res.error} Omräkningen fungerar ändå, men valet sparas inte på passet.`);
+      else router.refresh();
     });
   }
 
   return (
     <div className="flex flex-col gap-1.5 text-sm text-[var(--ink-2)]">
       <label className="flex flex-wrap items-center gap-2">
-        <span>Löpband</span>
+        <span>Kör på löpband</span>
         <select value={chosen} onChange={(e) => choose(e.target.value)} disabled={pending} className={`${fieldClass} max-w-[14rem]`}>
           <option value="">Inte på band</option>
           {bands.map((b) => (
@@ -90,6 +94,9 @@ export function BeltForPass({
           ))}
         </select>
       </label>
+      {!band && TREADMILL_TEXT.test(passText) && (
+        <p className="text-xs text-[var(--ink-3)]">Passet går på band. Välj bandet, så visas vad det ska ställas på.</p>
+      )}
       {band && (
         <>
           {band.photoUrl && (
