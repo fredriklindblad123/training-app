@@ -897,9 +897,9 @@ export default async function TrendsPage({
           <Eyebrow>Fördelning · {activeBlock ? activeBlock.name : `senaste ${weeks} veckorna`}</Eyebrow>
           <div className="flex flex-col gap-2.5 rounded-[14px] border border-[var(--line)] p-3.5">
             <div className="flex h-3.5 gap-0.5 overflow-hidden rounded" role="img" aria-label={`Lugnt ${distribution.easy} procent, mitten ${distribution.middle} procent, tröskel och över ${distribution.threshold} procent`}>
-              <span style={{ flex: distribution.easy, backgroundColor: "var(--zone-2)" }} />
+              <span style={{ flex: distribution.easy, backgroundColor: "var(--cat-easy)" }} />
               <span style={{ flex: distribution.middle, backgroundColor: "var(--ink-3)" }} />
-              <span style={{ flex: distribution.threshold, backgroundColor: "var(--zone-5)" }} />
+              <span style={{ flex: distribution.threshold, backgroundColor: "var(--cat-threshold)" }} />
             </div>
             <div className="grid grid-cols-3 gap-2 text-sm">
               <div><div className="font-semibold text-[var(--foreground)]">{formatNumber(distribution.easy, distribution.easy < 10 ? 1 : 0)} %</div><div className="text-[var(--ink-2)]">Lugnt</div></div>

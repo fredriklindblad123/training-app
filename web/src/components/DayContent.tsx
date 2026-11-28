@@ -6,7 +6,7 @@ import { groupActivitiesIntoSessions, sessionComments, trainingSeconds, type Ses
 import { SessionComments } from "@/components/ui/SessionComments";
 import { pairPlanDone } from "@/lib/pair-plan";
 import { fetchRepStats, planGap } from "@/lib/plan-gap";
-import { PlanGapTable } from "@/components/PlanGapTable";
+import { PlanGapCompact } from "@/components/PlanGapTable";
 import { dateKey, type DayStatus } from "@/lib/calendar-utils";
 import { DiaryMarkers } from "@/components/DiaryMarkers";
 import Link from "next/link";
@@ -497,7 +497,7 @@ export async function DayContent({
                   {sess && (
                     <>
                   {gap ? (
-                    <PlanGapTable gap={gap} />
+                    <PlanGapCompact gap={gap} />
                   ) : (
                   <div className="grid grid-cols-4 gap-2">
                         {[
@@ -516,21 +516,10 @@ export async function DayContent({
                         ))}
                       </div>
                   )}
-                      {e && (
-                        <p className="text-sm text-[var(--ink-2)]">
-                          {sessionParts(sess.category, sess.distanceMeters, sess.durationSeconds, e)
-                            .map((part) => `${part.category === "easy" ? "uppvärmning och nerjogg" : CATEGORY_LABELS[part.category as ActivityCategory] ?? "kvalitet"} ${formatKm(part.meters)}`)
-                            .join(" · ")}
-                        </p>
-                      )}
                       {review && (
                         <div className="flex flex-col gap-1 rounded-[10px] px-3 py-2.5" style={{ backgroundColor: "var(--surface-insight)" }}>
                           <span className={eyebrow}>Så gick passet</span>
                           <p className="text-sm font-medium text-[var(--foreground)]">{review.headline}</p>
-                          {review.lines.map((line, i) => (
-                            <p key={i} className="text-sm text-[var(--ink-2)]">{line}</p>
-                          ))}
-                          {review.caveat && <p className="text-xs text-[var(--ink-3)]">{review.caveat}</p>}
                         </div>
                       )}
                       {comments.length > 0 && (
@@ -538,6 +527,28 @@ export async function DayContent({
                           <span className={eyebrow}>Kommentar i Garmin</span>
                           <SessionComments comments={comments} />
                         </div>
+                      )}
+                      {/* Förklaringarna fällda (2026-11-29, begärt: "busy på en
+                          mobil"). Varven ligger i egen utfällning under passen. */}
+                      {(e || (review && (review.lines.length > 0 || review.caveat)) || gap?.note) && (
+                        <details className="group">
+                          <summary className="flex cursor-pointer list-none items-center gap-1 text-sm text-[var(--ink-2)] [&::-webkit-details-marker]:hidden">
+                            <span aria-hidden className="text-[var(--ink-3)] transition-transform group-open:rotate-90">›</span>
+                            Mer om passet
+                          </summary>
+                          <div className="mt-1.5 flex flex-col gap-1 pl-3 text-sm text-[var(--ink-2)]">
+                            {e && (
+                              <p>
+                                {sessionParts(sess.category, sess.distanceMeters, sess.durationSeconds, e)
+                                  .map((part) => `${part.category === "easy" ? "uppvärmning och nerjogg" : CATEGORY_LABELS[part.category as ActivityCategory] ?? "kvalitet"} ${formatKm(part.meters)}`)
+                                  .join(" · ")}
+                              </p>
+                            )}
+                            {review?.lines.map((line, i) => <p key={i}>{line}</p>)}
+                            {review?.caveat && <p className="text-xs text-[var(--ink-3)]">{review.caveat}</p>}
+                            {gap?.note && <p className="text-xs text-[var(--ink-3)]">{gap.note}</p>}
+                          </div>
+                        </details>
                       )}
                     </>
                   )}

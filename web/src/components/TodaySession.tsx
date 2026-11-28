@@ -4,7 +4,7 @@ import type { BandOption } from "@/lib/treadmill-options";
 import Link from "next/link";
 import { pairPlanDone } from "@/lib/pair-plan";
 import { planGap, type GapThresholds, type RepStats } from "@/lib/plan-gap";
-import { PlanGapTable } from "@/components/PlanGapTable";
+import { PlanGapCompact } from "@/components/PlanGapTable";
 import { SessionComments } from "@/components/ui/SessionComments";
 import type { LabZoneSet } from "@/lib/zone-sources";
 import { CATEGORY_LABELS, categoryColorVar, isActivityCategory } from "@/lib/categories";
@@ -95,7 +95,6 @@ export function TodaySession({
   done,
   href,
   labSet = null,
-  compact = false,
   thresholds = null,
   bands = [],
   plannedBands = {},
@@ -109,8 +108,6 @@ export function TodaySession({
   children?: React.ReactNode;
   /** Löparens trösklar, för pulsraden i plan mot utfall. */
   thresholds?: GapThresholds | null;
-  /** Utan varvlistan — Idag visar bara sammanfattningen. */
-  compact?: boolean;
   planned: TodayPlanned[];
   done: TodayDone[];
   /** Uppmätt zonuppsättning, se lib/zone-sources.ts. */
@@ -119,6 +116,18 @@ export function TodaySession({
   href: string;
 }) {
   const empty = planned.length === 0 && done.length === 0;
+  const gapFor = (p: TodayPlanned, d: TodayDone) =>
+    planGap(
+      {
+        workout_type: p.workout_type,
+        target_distance_meters: p.target_distance_meters,
+        target_duration_seconds: p.target_duration_seconds,
+        target_pace_seconds_per_km: p.target_pace_seconds_per_km ?? null,
+      },
+      { distanceMeters: d.distanceMeters, seconds: d.durationSeconds, avgHr: d.avgHr },
+      d.reps ?? null,
+      thresholds ?? { lt1: null, lt2: null, measured: true },
+    );
   return (
     /* Rubriken står UTANFÖR kortet, som i sektionerna nedanför (flyttad
        2026-09-15). Den låg tidigare inuti, vilket gav sidan två sorters
@@ -179,42 +188,33 @@ export function TodaySession({
           const dLabel = d ? (isActivityCategory(d.category) ? CATEGORY_LABELS[d.category] : (d.name ?? "Pass")) : null;
           const dMin = d ? Math.round(d.durationSeconds / 60) : 0;
           const otherType = p && d && p.workout_type !== d.category && !(p.workout_type === "long_run" && d.category === "easy");
-          const gap =
-            p && d
-              ? planGap(
-                  {
-                    workout_type: p.workout_type,
-                    target_distance_meters: p.target_distance_meters,
-                    target_duration_seconds: p.target_duration_seconds,
-                    target_pace_seconds_per_km: p.target_pace_seconds_per_km ?? null,
-                  },
-                  { distanceMeters: d.distanceMeters, seconds: d.durationSeconds, avgHr: d.avgHr },
-                  d.reps ?? null,
-                  thresholds ?? { lt1: null, lt2: null, measured: true },
-                )
-              : null;
+          const gap = p && d ? gapFor(p, d) : null;
           return (
             <div key={`${p?.id ?? "x"}-${d?.id ?? "y"}`} className={`flex flex-col gap-2 ${i > 0 ? "border-t border-[var(--line)] pt-3" : ""}`}>
               {d ? (
                 /* Genomfört: utfallet är huvudsaken, planen en liten rad
                    (2026-11-21, begärt — en markering räcker). */
                 <div className="flex flex-col gap-1">
-                  <span className="text-xs text-[var(--ink-3)]">
+                  {/* Bara titeln när den finns: den rymmer oftast redan repen,
+                      och titel + rep + mål blev en rad som bröts i tre. */}
+                  <span className="line-clamp-1 text-xs text-[var(--ink-3)]">
                     {p
-                      ? `Planerat: ${[p.title ?? pLabel, detail].filter(Boolean).join(" · ")}${otherType ? " — blev en annan passtyp" : ""}`
+                      ? `Planerat: ${p.title ?? [pLabel, detail].filter(Boolean).join(" · ")}${otherType ? " — blev en annan passtyp" : ""}`
                       : "Inte planerat"}
                   </span>
                   <span className="flex items-center gap-2">
                     <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: isActivityCategory(d.category) ? categoryColorVar(d.category) : "var(--ink-3)" }} />
                     <span className="display text-[1.375rem] leading-tight font-bold text-[var(--foreground)]">{dLabel}</span>
                   </span>
-                  <span className="tabular text-[0.9375rem] text-[var(--ink-2)]">
-                    {[d.distanceMeters > 0 ? formatKm(d.distanceMeters) : null, dMin > 0 ? `${dMin} min` : null].filter(Boolean).join(" · ")}
-                    {d.easy && d.easy.meters > 0 ? ` · varav uppvärmning och nerjogg ${formatKm(d.easy.meters)}` : ""}
-                  </span>
+                  {/* Med plan mot utfall står distans och tid redan i rutorna. */}
+                  {!gap && (
+                    <span className="tabular text-[0.9375rem] text-[var(--ink-2)]">
+                      {[d.distanceMeters > 0 ? formatKm(d.distanceMeters) : null, dMin > 0 ? `${dMin} min` : null].filter(Boolean).join(" · ")}
+                    </span>
+                  )}
                   {gap && (
-                    <div className="mt-1.5">
-                      <PlanGapTable gap={gap} />
+                    <div className="mt-2">
+                      <PlanGapCompact gap={gap} />
                     </div>
                   )}
                 </div>
@@ -241,28 +241,10 @@ export function TodaySession({
                       <span className="display text-[0.6875rem] font-semibold tracking-[0.09em] text-[var(--ink-3)] uppercase">Så gick passet</span>
                       {/* Neutral färg (B4): rubriken beskriver passet, den är inget betyg. */}
                       <p className="text-sm font-medium text-[var(--foreground)]">{d.review.headline}</p>
-                      {d.review.lines.map((line, li) => (
-                        <p key={li} className="text-sm text-[var(--ink-2)]">{line}</p>
-                      ))}
-                      {d.review.caveat && <p className="text-xs text-[var(--ink-3)]">{d.review.caveat}</p>}
                     </>
                   )}
                   {d.comments && d.comments.length > 0 && <SessionComments comments={d.comments} />}
                 </div>
-              )}
-              {d && !compact && (
-                <SessionDetail
-                  splits={d.splits}
-                  category={d.category}
-                  summary={{
-                    distanceMeters: d.distanceMeters,
-                    durationSeconds: d.durationSeconds,
-                    avgHr: d.avgHr,
-                    zoneSeconds: d.zoneSeconds,
-                    labZoneSeconds: d.labZoneSeconds,
-                  }}
-                  labSet={labSet}
-                />
               )}
             </div>
           );
@@ -277,6 +259,40 @@ export function TodaySession({
           <LinkPending />
         </span>
       </Link>
+      {/* Varven och resten av läsningen, utfällbart (2026-11-29, begärt).
+          Utanför länken: en utfällning inuti en länk navigerar bort. */}
+      {pairPlanDone(planned, done, (p) => p.workout_type, (d) => d.category)
+        .filter(({ done: d }) => d && (d.splits.length > 0 || d.review || (d.easy && d.easy.meters > 0)))
+        .map(({ plan: p, done: d }) => {
+          const g = p && d ? gapFor(p, d) : null;
+          const reps = d!.reps?.reps ?? 0;
+          return (
+            <details key={d!.id} className="group border-t border-[var(--line)]">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-4 text-sm text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
+                {d!.splits.length > 0 ? `Varv och detaljer${reps > 1 ? ` · ${reps} rep` : ""}` : "Detaljer"}
+                <span aria-hidden className="text-[var(--ink-3)] transition-transform group-open:rotate-90">›</span>
+              </summary>
+              <div className="flex flex-col gap-2 px-4 pb-4 text-sm text-[var(--ink-2)]">
+                {d!.easy && d!.easy.meters > 0 && <p>Varav uppvärmning och nerjogg {formatKm(d!.easy.meters)}.</p>}
+                {d!.review?.lines.map((line, li) => <p key={li}>{line}</p>)}
+                {d!.review?.caveat && <p className="text-xs text-[var(--ink-3)]">{d!.review.caveat}</p>}
+                {g?.note && <p className="text-xs text-[var(--ink-3)]">{g.note}</p>}
+                <SessionDetail
+                  splits={d!.splits}
+                  category={d!.category}
+                  summary={{
+                    distanceMeters: d!.distanceMeters,
+                    durationSeconds: d!.durationSeconds,
+                    avgHr: d!.avgHr,
+                    zoneSeconds: d!.zoneSeconds,
+                    labZoneSeconds: d!.labZoneSeconds,
+                  }}
+                  labSet={labSet}
+                />
+              </div>
+            </details>
+          );
+        })}
       {/* Löpband för de pass som inte är gjorda än (2026-11-29). Utanför
           länken: en väljare inuti en länk navigerar bort vid varje tryck. */}
       {bands.length > 0 &&

@@ -77,3 +77,25 @@ export function PlanGapTiles({ gap }: { gap: PlanGap }) {
     </div>
   );
 }
+
+/* Kompakt plan mot utfall för ETT pass (2026-11-29, begärt: tabellen var
+ * "lite busy på en mobil"). Fyra rutor, två i bredd: det gjorda stort,
+ * planen och skillnaden på en rad under. Fotnoten (hur repfarten räknas)
+ * står i passets utfällbara detaljer, inte här. */
+export function PlanGapCompact({ gap }: { gap: PlanGap }) {
+  return (
+    <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-4">
+      {gap.rows.map((r) => (
+        <div key={r.label} className="flex min-w-0 flex-col">
+          <span className="text-xs text-[var(--ink-3)]">{r.label}</span>
+          <span className="display tabular text-lg leading-tight font-bold text-[var(--foreground)]">{r.done}</span>
+          <span className="tabular flex items-center gap-1 text-xs text-[var(--ink-2)]">
+            <DirMark dir={dirOf(r)} />
+            {r.diff}
+          </span>
+          <span className="tabular text-xs text-[var(--ink-3)]">plan {r.plan}</span>
+        </div>
+      ))}
+    </div>
+  );
+}

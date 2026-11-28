@@ -572,7 +572,6 @@ export default async function DashboardPage({
         href={todayHref}
         labSet={labZoneSet}
         thresholds={gapThresholds}
-        compact
       >
         <WeekStrip
           bare

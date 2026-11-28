@@ -576,7 +576,13 @@ def _sync_splits(client: Garmin, user_id: str, activities: list[dict]) -> int:
 # Den första versionen krävde längd följd av fart. På 26/11 parade den därför
 # 8-minutersrepet med raden under (4-minutersrepens fart) och missade
 # 4-minutersrepen helt.
-REP_LENGTH = re.compile(r"(\d+)\s*(sek|s\b|sekund|min|minut)\w*", re.IGNORECASE)
+#
+# Replängden kan också vara en distans (2026-11-29): "3.35 på 1km",
+# "3.30-3.20 på 500m". Den räknas om till tid med farten (500 m i 3:30/km är
+# 105 s), och varven paras sedan på tid som förut — klockans distans på
+# bandet är ju just det som är fel. Utan det föll 28/11 tillbaka på
+# handledsfarten: 4:50/km på rep som gick i 3:20–3:35.
+REP_LENGTH = re.compile(r"(\d+(?:[.,]\d+)?)\s*(sek|s\b|sekund|min|minut|km|meter|m\b)\w*", re.IGNORECASE)
 PACE_VALUE = re.compile(
     r"(?<![\d.,:])(\d{1,2})[.:,](\d{2})(?![\d])(?:\s*[-–]\s*(\d{1,2})[.:,](\d{2}))?"
 )
@@ -587,10 +593,19 @@ def _parse_pace_notes(description: Optional[str]) -> list[tuple[int, int, int]]:
     """[(replängd i s, första repets fart, sista repets fart)], fart i s/km."""
     out = []
     for line in re.split(r"[\n;]+", description or ""):
-        lengths = [
-            int(m.group(1)) * (1 if m.group(2).lower().startswith("s") else 60)
-            for m in REP_LENGTH.finditer(line)
-        ]
+        # (värde, "s") för tid i sekunder, (värde, "m") för distans i meter.
+        lengths: list[tuple[float, str]] = []
+        for m in REP_LENGTH.finditer(line):
+            v = float(m.group(1).replace(",", "."))
+            unit = m.group(2).lower()
+            if unit.startswith("s"):
+                lengths.append((v, "s"))
+            elif unit.startswith("mi"):
+                lengths.append((v * 60, "s"))
+            elif unit == "km":
+                lengths.append((v * 1000, "m"))
+            else:
+                lengths.append((v, "m"))
         paces = []
         for m in PACE_VALUE.finditer(line):
             first = int(m.group(1)) * 60 + int(m.group(2))
@@ -601,8 +616,10 @@ def _parse_pace_notes(description: Optional[str]) -> list[tuple[int, int, int]]:
         # Lika många längder som farter: para i ordning. En längd och flera
         # farter (eller tvärtom) är tvetydigt — då tas bara första paret.
         pairs = zip(lengths, paces) if len(lengths) == len(paces) else zip(lengths[:1], paces[:1])
-        for rep, (first, last) in pairs:
-            out.append((rep, first, last))
+        for (v, kind), (first, last) in pairs:
+            rep = v if kind == "s" else v / 1000 * (first + last) / 2
+            if rep >= 5:
+                out.append((int(round(rep)), first, last))
     return out
 
 

@@ -37,11 +37,14 @@ export const GEAR_PURPOSE: Record<GearKey, string> = {
   intervall: "Höja taket och lära kroppen loppfarten. Ska ligga tydligt över LT2.",
 };
 
-/** Färgvariabel per växel — samma ordning som intensiteten stiger. */
+/** Färgvariabel per växel: passtypens färg (--cat-*), samma som i
+ * kalendern, dagvyn och Idag (2026-11-29). Växlarna hade förut zon- och
+ * statusfärger — intervall i varningsrött — så samma passtyp hade en färg i
+ * Form och en annan överallt annars, och statusfärgen betydde två saker. */
 export const GEAR_COLOR_VAR: Record<GearKey, string> = {
-  distans: "var(--zone-2)",
-  troskel: "var(--status-watch)",
-  intervall: "var(--status-concern)",
+  distans: "var(--cat-easy)",
+  troskel: "var(--cat-threshold)",
+  intervall: "var(--cat-interval)",
 };
 
 export type GearBand = { low: number; high: number };
