@@ -152,7 +152,7 @@ export default async function SettingsPage({
           Mät bandets verkliga fart med kameran eller genom att knacka, så att tröskelfarten på bandet blir rätt.
         </p>
         <Link href="/lopband" className={buttonClass}>
-          Mät och välj band
+          Gruppens löpband
         </Link>
       </section>
 

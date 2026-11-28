@@ -23,7 +23,7 @@ export default async function NyttLaktattest({
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Stockholm" });
   const since = toDateKey(addDays(new Date(`${today}T12:00:00`), -120));
 
-  const [{ data: acts }, { data: bands }, { data: cals }, { data: prof }] = await Promise.all([
+  const [{ data: acts }, { data: bands }, { data: cals }] = await Promise.all([
     supabase
       .from("activities")
       .select("id, name, start_time")
@@ -32,7 +32,6 @@ export default async function NyttLaktattest({
       .order("start_time", { ascending: false }),
     supabase.from("treadmills").select("id, name").order("name"),
     supabase.from("treadmill_calibrations").select("treadmill_id"),
-    supabase.from("profiles").select("treadmill_id").eq("id", userId).maybeSingle(),
   ]);
   const calibrated = new Set(((cals ?? []) as { treadmill_id: string }[]).map((c) => c.treadmill_id));
 
@@ -53,7 +52,7 @@ export default async function NyttLaktattest({
           date: new Date(a.start_time).toLocaleDateString("sv-SE", { timeZone: "Europe/Stockholm" }),
         }))}
         treadmills={((bands ?? []) as { id: string; name: string }[]).map((b) => ({ ...b, calibrated: calibrated.has(b.id) }))}
-        defaultTreadmill={(prof?.treadmill_id as string | null) ?? null}
+        defaultTreadmill={null}
       />
     </div>
   );

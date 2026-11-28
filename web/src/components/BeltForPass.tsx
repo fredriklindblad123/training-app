@@ -77,6 +77,10 @@ export function BeltForPass({
       </label>
       {band && (
         <>
+          {band.photoUrl && (
+            // eslint-disable-next-line @next/next/no-img-element -- tillfällig länk ur privat bucket
+            <img src={band.photoUrl} alt={`Bild på ${band.name}`} className="h-24 w-36 rounded-md object-cover" />
+          )}
           {targetPace ? (
             <p>
               Planerat {paceText(targetPace)}/km: <Setting band={band} wantedKmh={paceToKmh(targetPace)} />

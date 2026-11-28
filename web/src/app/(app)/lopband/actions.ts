@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getScopedProfile, resolveScopedUserId } from "@/lib/auth-scope";
+import { getScopedProfile } from "@/lib/auth-scope";
 import { MIN_SPEEDS, actualKmh, calibrationProblem, fitCalibration, pointProblem, type CalibrationPoint } from "@/lib/treadmill";
 
 type Result = { ok: true; id: string } | { ok: false; error: string };
@@ -25,8 +25,6 @@ export async function saveCalibration(input: {
   newBand: { name: string; beltLengthCm: number } | null;
   beltLengthCm: number;
   points: CalibrationPoint[];
-  /** Löparen vars band det blir, när bandet är nytt (coachen kan mäta åt en löpare). */
-  athlete: string | null;
 }): Promise<SaveResult> {
   const supabase = await createClient();
   const scoped = await getScopedProfile(supabase);
@@ -55,10 +53,6 @@ export async function saveCalibration(input: {
       .single();
     if (error || !data) return { ok: false, error: "Kunde inte spara bandet." };
     treadmillId = data.id as string;
-    // Ett nytt band blir löparens band direkt — det är nästan alltid därför
-    // man mäter det.
-    const userId = resolveScopedUserId(scoped, input.athlete ?? undefined);
-    await supabase.from("profiles").update({ treadmill_id: treadmillId }).eq("id", userId);
   }
 
   const row = {
@@ -116,15 +110,25 @@ export async function deleteTreadmill(formData: FormData) {
   revalidatePath("/dashboard");
 }
 
-export async function chooseTreadmill(formData: FormData) {
+/** Bild på bandet (2026-11-29). Förminskad i webbläsaren (lib/resize-image.ts).
+ * Sökväg <band-id>/<tidsstämpel>.jpg; den förra bilden tas bort. */
+export async function uploadTreadmillPhoto(formData: FormData): Promise<{ ok: true } | { ok: false; error: string }> {
   const supabase = await createClient();
-  const scoped = await getScopedProfile(supabase);
-  if (!scoped) return;
-  const userId = resolveScopedUserId(scoped, (formData.get("athlete") as string) || undefined);
-  const id = (formData.get("treadmill_id") as string) || null;
-  await supabase.from("profiles").update({ treadmill_id: id }).eq("id", userId);
+  const id = formData.get("treadmill_id") as string;
+  const photo = formData.get("photo") as File | null;
+  if (!id || !photo || photo.size === 0) return { ok: false, error: "Ingen bild." };
+  if (photo.size > 3_000_000) return { ok: false, error: "Bilden är för stor." };
+  const { data: band } = await supabase.from("treadmills").select("photo_path").eq("id", id).maybeSingle();
+  const path = `${id}/${Date.now()}.jpg`;
+  const { error } = await supabase.storage
+    .from("treadmill-photos")
+    .upload(path, photo, { contentType: "image/jpeg", upsert: false });
+  if (error) return { ok: false, error: "Bara den som lagt in bandet kan byta bild." };
+  const { error: uErr } = await supabase.from("treadmills").update({ photo_path: path }).eq("id", id);
+  if (uErr) return { ok: false, error: "Kunde inte spara bilden på bandet." };
+  if (band?.photo_path) await supabase.storage.from("treadmill-photos").remove([band.photo_path as string]);
   revalidatePath("/lopband");
-  revalidatePath("/dashboard");
+  return { ok: true };
 }
 
 /** Kör ett planerat pass på ett mätt band (null = inget band). */

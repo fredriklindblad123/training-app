@@ -3,17 +3,19 @@
 import { useState } from "react";
 import { CalibrationCurve } from "@/components/CalibrationCurve";
 import { TreadmillCalibrator, deviationText, kmhLabel, pace } from "@/components/TreadmillCalibrator";
-import { buttonClass, primaryButtonClass, smallButtonClass } from "@/components/ui/controls";
-import { actualKmh, paceToKmh, setKmhFor, type Calibration, type CalibrationPoint } from "@/lib/treadmill";
-import { chooseTreadmill, deleteTreadmill } from "@/app/(app)/lopband/actions";
+import { buttonClass, smallButtonClass } from "@/components/ui/controls";
+import { actualKmh, calibrationProblem, paceToKmh, setKmhFor, type Calibration, type CalibrationPoint } from "@/lib/treadmill";
+import { deleteTreadmill } from "@/app/(app)/lopband/actions";
+import { BandPhotoButton } from "@/components/BandPhoto";
 import { formatDateShort } from "@/lib/format";
 
 export type BandView = {
   id: string;
   name: string;
   beltLengthCm: number;
-  /** Den inloggade skapade bandet och kan ta bort det. */
+  /** Den inloggade skapade bandet och kan ta bort det och byta bild. */
   mine: boolean;
+  photoUrl: string | null;
   calibration: {
     id: string;
     measuredOn: string;
@@ -30,28 +32,15 @@ const TABLE_PACES = [270, 255, 240, 225, 210, 195, 180];
 
 type Open = null | { kind: "new" } | { kind: "again"; band: BandView } | { kind: "loaded"; band: BandView };
 
-export function TreadmillPanel({
-  bands,
-  chosenId,
-  athlete,
-  whose,
-}: {
-  bands: BandView[];
-  chosenId: string | null;
-  /** Löparen coachen tittar på, annars null. */
-  athlete: string | null;
-  /** "ditt" eller "Alices" — vems band valet gäller. */
-  whose: string;
-}) {
+export function TreadmillPanel({ bands }: { bands: BandView[] }) {
   const [open, setOpen] = useState<Open>(bands.length === 0 ? { kind: "new" } : null);
-  const ordered = [...bands].sort((a, b) => Number(b.id === chosenId) - Number(a.id === chosenId));
+  const ordered = bands;
 
   return (
     <div className="flex flex-col gap-4">
       {open && (
         <TreadmillCalibrator
           key={open.kind + ("band" in open ? open.band.id : "")}
-          athlete={athlete}
           onClose={() => setOpen(null)}
           mode={
             open.kind === "new"
@@ -70,14 +59,21 @@ export function TreadmillPanel({
 
       {ordered.map((b) => {
         const c = b.calibration?.calibration ?? null;
-        const chosen = b.id === chosenId;
         return (
           <article key={b.id} className="flex flex-col gap-3 rounded-[14px] border border-[var(--line)] p-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="display text-lg font-semibold text-[var(--foreground)]">{b.name}</h3>
-              {chosen && <span className="text-xs text-[var(--ink-2)]">{whose === "ditt" ? "Ditt band" : `${whose} band`}</span>}
-            </div>
-            {b.calibration && c ? (
+            <h3 className="display text-lg font-semibold text-[var(--foreground)]">{b.name}</h3>
+            {b.photoUrl && (
+              // eslint-disable-next-line @next/next/no-img-element -- tillfällig länk ur privat bucket
+              <img src={b.photoUrl} alt={`Bild på ${b.name}`} className="max-h-64 w-full rounded-[10px] object-cover" />
+            )}
+            {b.calibration && c && calibrationProblem(c) ? (
+              /* En felmätning (före rimlighetskontrollen) ska inte stå som en
+                 tabell att ställa bandet efter. */
+              <p className="text-sm text-[var(--ink-2)]">
+                Mätningen {formatDateShort(b.calibration.measuredOn)} går inte att använda: {calibrationProblem(c)} Mät bandet
+                igen.
+              </p>
+            ) : b.calibration && c ? (
               <>
                 <p className="text-sm text-[var(--ink-2)]">
                   {deviationText(actualKmh({ ...c, loadedFactor: null }, 15), 15)} Mätt {formatDateShort(b.calibration.measuredOn)},{" "}
@@ -118,15 +114,6 @@ export function TreadmillPanel({
               <p className="text-sm text-[var(--ink-2)]">Inte mätt än.</p>
             )}
             <div className="flex flex-wrap gap-2">
-              {!chosen && (
-                <form action={chooseTreadmill}>
-                  <input type="hidden" name="treadmill_id" value={b.id} />
-                  {athlete && <input type="hidden" name="athlete" value={athlete} />}
-                  <button type="submit" className={primaryButtonClass}>
-                    {whose === "ditt" ? "Gör till mitt band" : `Gör till ${whose} band`}
-                  </button>
-                </form>
-              )}
               <button type="button" className={smallButtonClass} onClick={() => setOpen({ kind: "again", band: b })}>
                 Mät igen
               </button>
@@ -135,6 +122,7 @@ export function TreadmillPanel({
                   {c?.loadedFactor != null ? "Kontrollmät med löpare igen" : "Kontrollmät med löpare"}
                 </button>
               )}
+              {b.mine && <BandPhotoButton treadmillId={b.id} hasPhoto={b.photoUrl != null} />}
               {b.mine && (
                 <form
                   action={deleteTreadmill}
@@ -145,14 +133,6 @@ export function TreadmillPanel({
                   <input type="hidden" name="treadmill_id" value={b.id} />
                   <button type="submit" className={smallButtonClass}>
                     Ta bort bandet
-                  </button>
-                </form>
-              )}
-              {chosen && (
-                <form action={chooseTreadmill}>
-                  {athlete && <input type="hidden" name="athlete" value={athlete} />}
-                  <button type="submit" className={smallButtonClass}>
-                    Inte {whose === "ditt" ? "mitt" : `${whose}`} band längre
                   </button>
                 </form>
               )}

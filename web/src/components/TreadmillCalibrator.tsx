@@ -15,7 +15,8 @@ import {
   revolutionsProblem,
   type CalibrationPoint,
 } from "@/lib/treadmill";
-import { saveCalibration, saveLoadedCheck } from "@/app/(app)/lopband/actions";
+import { saveCalibration, saveLoadedCheck, uploadTreadmillPhoto } from "@/app/(app)/lopband/actions";
+import { resizeImage } from "@/lib/resize-image";
 
 /* Mätningen av ett löpband, steg för steg (2026-11-28). Se lib/treadmill.ts
  * för räkningen och BeltCounter för själva varvräkningen.
@@ -66,7 +67,8 @@ type Mode =
   | { kind: "again"; treadmillId: string; name: string; beltLengthCm: number }
   | { kind: "loaded"; calibrationId: string; name: string; beltLengthCm: number };
 
-export function TreadmillCalibrator({ mode, athlete, onClose }: { mode: Mode; athlete: string | null; onClose: () => void }) {
+export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: () => void }) {
+  const [photo, setPhoto] = useState<File | null>(null);
   const router = useRouter();
   const [name, setName] = useState(mode.kind === "new" ? "" : mode.name);
   const [lengthText, setLengthText] = useState(mode.kind === "new" ? "" : String(mode.beltLengthCm));
@@ -113,9 +115,21 @@ export function TreadmillCalibrator({ mode, athlete, onClose }: { mode: Mode; at
         newBand: treadmillId ? null : { name, beltLengthCm: length },
         beltLengthCm: length,
         points: done,
-        athlete,
       });
       if (!res.ok) return setError(res.error);
+      // Bilden på ett nytt band laddas upp när bandet finns.
+      if (!treadmillId && photo) {
+        try {
+          const blob = await resizeImage(photo);
+          const fd = new FormData();
+          fd.set("treadmill_id", res.treadmillId);
+          fd.set("photo", new File([blob], "band.jpg", { type: "image/jpeg" }));
+          const up = await uploadTreadmillPhoto(fd);
+          if (!up.ok) setError(`Mätningen är sparad, men inte bilden: ${up.error}`);
+        } catch {
+          setError("Mätningen är sparad, men bilden gick inte att läsa.");
+        }
+      }
       setTreadmillId(res.treadmillId);
       setCalibrationId(res.calibrationId);
       setSaved("Sparat.");
@@ -159,6 +173,15 @@ export function TreadmillCalibrator({ mode, athlete, onClose }: { mode: Mode; at
           <label className="flex flex-col gap-1 text-sm">
             Bandets längd runt, i centimeter
             <input value={lengthText} onChange={(e) => setLengthText(e.target.value)} inputMode="decimal" placeholder="305" className={`${fieldClass} w-32`} />
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            Bild på bandet, så att det syns vilket band det är
+            <input
+              type="file"
+              accept="image/*"
+              onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
+              className="text-sm text-[var(--ink-2)] file:mr-3 file:rounded-md file:border file:border-[var(--line)] file:bg-transparent file:px-3 file:py-1 file:text-sm file:text-[var(--ink-2)]"
+            />
           </label>
           <details className="text-sm text-[var(--ink-2)]">
             <summary className="cursor-pointer">Så mäter du bandet</summary>

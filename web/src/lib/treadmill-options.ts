@@ -6,13 +6,24 @@ import { calibrationProblem, type Calibration } from "@/lib/treadmill";
  * omätt band kan inte säga vad det ska ställas på, och en felmätning gav
  * "ställ in −1:−15/km". */
 
-export type BandOption = { id: string; name: string; calibration: Calibration };
-
 type Supabase = Awaited<ReturnType<typeof createClient>>;
+
+export type BandOption = { id: string; name: string; calibration: Calibration; photoUrl: string | null };
+
+/** Tillfälliga länkar till bandens bilder (privat bucket), path → url. */
+export async function photoUrls(supabase: Supabase, paths: (string | null)[]): Promise<Map<string, string>> {
+  const list = paths.filter((p): p is string => !!p);
+  if (list.length === 0) return new Map();
+  const { data } = await supabase.storage.from("treadmill-photos").createSignedUrls(list, 60 * 60);
+  return new Map(
+    (data ?? []).filter((d) => d.signedUrl && d.path).map((d) => [d.path as string, d.signedUrl as string]),
+  );
+}
+
 
 export async function loadBandOptions(supabase: Supabase): Promise<BandOption[]> {
   const [{ data: bands }, { data: cals }] = await Promise.all([
-    supabase.from("treadmills").select("id, name").order("name"),
+    supabase.from("treadmills").select("id, name, photo_path").order("name"),
     supabase
       .from("treadmill_calibrations")
       .select("treadmill_id, slope, intercept, loaded_factor, created_at")
@@ -33,9 +44,16 @@ export async function loadBandOptions(supabase: Supabase): Promise<BandOption[]>
       });
     }
   }
-  return ((bands ?? []) as { id: string; name: string }[])
-    .filter((b) => latest.has(b.id) && calibrationProblem(latest.get(b.id)!) == null)
-    .map((b) => ({ id: b.id, name: b.name, calibration: latest.get(b.id)! }));
+  const usable = ((bands ?? []) as { id: string; name: string; photo_path: string | null }[]).filter(
+    (b) => latest.has(b.id) && calibrationProblem(latest.get(b.id)!) == null,
+  );
+  const urls = await photoUrls(supabase, usable.map((b) => b.photo_path));
+  return usable.map((b) => ({
+    id: b.id,
+    name: b.name,
+    calibration: latest.get(b.id)!,
+    photoUrl: b.photo_path ? (urls.get(b.photo_path) ?? null) : null,
+  }));
 }
 
 /** Valt band per planerat pass. En egen fråga, och tom vid fel: kolumnen

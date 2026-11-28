@@ -1,31 +1,29 @@
 import { createClient } from "@/lib/supabase/server";
-import { getScopedProfile, resolveScopedUserId, viewableAthletes } from "@/lib/auth-scope";
+import { getScopedProfile } from "@/lib/auth-scope";
 import { Page, PageHeader } from "@/components/ui/Page";
 import { HowCalculated } from "@/components/ui/Explain";
-import { AthleteSwitcher } from "@/components/AthleteSwitcher";
 import { TreadmillPanel, type BandView } from "@/components/TreadmillPanel";
+import { photoUrls } from "@/lib/treadmill-options";
 import type { CalibrationPoint } from "@/lib/treadmill";
 
 /* Löpband (2026-11-28): mät ett bands verkliga fart och spara det, så att
- * tröskelfarten på bandet blir den man tror. Se lib/treadmill.ts. */
+ * farten på bandet blir den man tror. Se lib/treadmill.ts.
+ *
+ * Banden är gruppens (2026-11-29, begärt): alla ser alla mätta band, och
+ * bandet väljs på passet som körs på det — inte per löpare. Varje band kan
+ * ha en bild, så att det syns vilket band som menas. */
 
-export default async function LopbandPage({ searchParams }: { searchParams: Promise<{ athlete?: string }> }) {
-  const { athlete: athleteParam } = await searchParams;
+export default async function LopbandPage() {
   const supabase = await createClient();
   const scoped = await getScopedProfile(supabase);
   if (!scoped) return null;
-  const userId = resolveScopedUserId(scoped, athleteParam);
-  const isOther = userId !== scoped.userId;
-  const athletes = viewableAthletes(scoped);
-  const athleteName = athletes.find((a) => a.id === userId)?.fullName?.split(" ")[0] ?? "Löparens";
 
-  const [{ data: bandRows }, { data: calRows }, { data: profile }] = await Promise.all([
-    supabase.from("treadmills").select("id, name, belt_length_cm, created_by").order("name"),
+  const [{ data: bandRows }, { data: calRows }] = await Promise.all([
+    supabase.from("treadmills").select("id, name, belt_length_cm, created_by, photo_path").order("name"),
     supabase
       .from("treadmill_calibrations")
       .select("id, treadmill_id, measured_on, measured_by, points, slope, intercept, loaded_factor, created_at")
       .order("created_at", { ascending: false }),
-    supabase.from("profiles").select("treadmill_id").eq("id", userId).maybeSingle(),
   ]);
 
   type CalRow = {
@@ -41,13 +39,23 @@ export default async function LopbandPage({ searchParams }: { searchParams: Prom
   const latest = new Map<string, CalRow>();
   for (const c of (calRows ?? []) as CalRow[]) if (!latest.has(c.treadmill_id)) latest.set(c.treadmill_id, c);
 
-  const bands: BandView[] = ((bandRows ?? []) as { id: string; name: string; belt_length_cm: number; created_by: string }[]).map((b) => {
+  const rows = (bandRows ?? []) as {
+    id: string;
+    name: string;
+    belt_length_cm: number;
+    created_by: string;
+    photo_path: string | null;
+  }[];
+  const urls = await photoUrls(supabase, rows.map((b) => b.photo_path));
+
+  const bands: BandView[] = rows.map((b) => {
     const c = latest.get(b.id);
     return {
       id: b.id,
       name: b.name,
       beltLengthCm: Number(b.belt_length_cm),
       mine: b.created_by === scoped.userId,
+      photoUrl: b.photo_path ? (urls.get(b.photo_path) ?? null) : null,
       calibration: c
         ? {
             id: c.id,
@@ -66,21 +74,8 @@ export default async function LopbandPage({ searchParams }: { searchParams: Prom
 
   return (
     <Page>
-      <PageHeader title="Löpband" lead="Mät bandets verkliga fart, så att farten på bandet blir den du tror." />
-      {scoped.role === "coach" && athletes.length > 1 && (
-        <AthleteSwitcher
-          athletes={athletes}
-          activeId={userId}
-          viewerUserId={scoped.userId}
-          buildHref={(id) => `/lopband?athlete=${id}`}
-        />
-      )}
-      <TreadmillPanel
-        bands={bands}
-        chosenId={(profile?.treadmill_id as string | null) ?? null}
-        athlete={scoped.role === "coach" ? userId : null}
-        whose={isOther ? `${athleteName}s` : "ditt"}
-      />
+      <PageHeader title="Löpband" lead="Gruppens mätta band. Välj bandet på passet, så visas vad det ska ställas på." />
+      <TreadmillPanel bands={bands} />
       <HowCalculated>
         <p>
           Bandets verkliga fart är bandets längd delat med tiden för ett varv. Appen tar tiden för varje gång
@@ -97,8 +92,9 @@ export default async function LopbandPage({ searchParams }: { searchParams: Prom
           kontrollmätningen med löpare. Utan den gäller tabellen tomt band.
         </p>
         <p>
-          Välj bandet på ett planerat pass, så visas vad bandet ska ställas på för passets fart. Bara då räknas också
-          farten du skriver i kommentaren i Garmin om till verklig fart; annars gäller dina siffror som de står.
+          Banden är gruppens: alla kan välja alla band. Välj bandet på ett planerat pass, så visas vad bandet ska
+          ställas på för passets fart. Bara då räknas också farten du skriver i kommentaren i Garmin om till verklig
+          fart; annars gäller dina siffror som de står.
         </p>
       </HowCalculated>
     </Page>
