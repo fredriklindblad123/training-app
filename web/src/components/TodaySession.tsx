@@ -1,5 +1,6 @@
-import { formatKm, formatPace } from "@/lib/format";
-import { kmhToPace, paceToKmh, setKmhFor, type Calibration } from "@/lib/treadmill";
+import { formatKm } from "@/lib/format";
+import { BeltForPass } from "@/components/BeltForPass";
+import type { BandOption } from "@/lib/treadmill-options";
 import Link from "next/link";
 import { pairPlanDone } from "@/lib/pair-plan";
 import { planGap, type GapThresholds, type RepStats } from "@/lib/plan-gap";
@@ -46,9 +47,6 @@ export type TodayPlanned = {
    * människa till just den här personen — därför står den framme. */
   description: string | null;
 };
-
-/** Löparens kalibrerade löpband, för "ställ bandet på" (lib/treadmill.ts). */
-export type TodayTreadmill = { name: string; calibration: Calibration };
 
 export type TodayDone = {
   id: string;
@@ -99,10 +97,14 @@ export function TodaySession({
   labSet = null,
   compact = false,
   thresholds = null,
-  treadmill = null,
+  bands = [],
+  plannedBands = {},
   children,
 }: {
-  treadmill?: TodayTreadmill | null;
+  /** Mätta löpband att välja för dagens pass (lib/treadmill-options.ts). */
+  bands?: BandOption[];
+  /** Valt band per planerat pass, id → band-id. */
+  plannedBands?: Record<string, string>;
   /** Visas i samma ram ovanför passet — veckoremsan på Idag. */
   children?: React.ReactNode;
   /** Löparens trösklar, för pulsraden i plan mot utfall. */
@@ -227,13 +229,6 @@ export function TodaySession({
                     {[p.title ? pLabel : null, detail].filter(Boolean).join(" · ")}
                   </span>
                   {comment && <p className="line-clamp-3 text-sm leading-snug text-[var(--ink-2)]">{comment}</p>}
-                  {treadmill && p.target_pace_seconds_per_km ? (
-                    <span className="tabular text-sm text-[var(--ink-2)]">
-                      På löpbandet ({treadmill.name}): ställ in{" "}
-                      {beltSetting(treadmill.calibration, p.target_pace_seconds_per_km)} för{" "}
-                      {formatPace(p.target_pace_seconds_per_km).replace(" /km", "/km")}
-                    </span>
-                  ) : null}
                   <span className="text-xs text-[var(--ink-3)]">
                     {p.workout_type === "strength" ? "Planerat · inte loggat med klockan" : "Planerat · inte gjort ännu"}
                   </span>
@@ -282,13 +277,22 @@ export function TodaySession({
           <LinkPending />
         </span>
       </Link>
+      {/* Löpband för de pass som inte är gjorda än (2026-11-29). Utanför
+          länken: en väljare inuti en länk navigerar bort vid varje tryck. */}
+      {bands.length > 0 &&
+        pairPlanDone(planned, done, (p) => p.workout_type, (d) => d.category)
+          .filter(({ plan, done: d }) => plan && !d && plan.workout_type !== "strength" && plan.workout_type !== "rest")
+          .map(({ plan }) => (
+            <div key={plan!.id} className="border-t border-[var(--line)] px-4 py-3">
+              <BeltForPass
+                plannedId={plan!.id}
+                targetPace={plan!.target_pace_seconds_per_km ?? null}
+                bands={bands}
+                chosenId={plannedBands[plan!.id] ?? null}
+              />
+            </div>
+          ))}
       </div>
     </section>
   );
-}
-
-/** Vad bandet ska ställas på för planens fart: "3:54/km (15,4 km/h)". */
-function beltSetting(c: Calibration, targetSecondsPerKm: number): string {
-  const set = setKmhFor(c, paceToKmh(targetSecondsPerKm));
-  return `${formatPace(kmhToPace(set)).replace(" /km", "/km")} (${set.toFixed(1).replace(".", ",")} km/h)`;
 }

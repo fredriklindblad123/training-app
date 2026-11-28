@@ -606,8 +606,12 @@ def _parse_pace_notes(description: Optional[str]) -> list[tuple[int, int, int]]:
     return out
 
 
-def _treadmill_calibration(user_id: str) -> Optional[tuple[float, float, float]]:
-    """(slope, intercept, faktor med löpare) för löparens band, eller None.
+def _treadmill_calibration(user_id: str, day: Optional[str] = None) -> Optional[tuple[float, float, float]]:
+    """(slope, intercept, faktor med löpare) för passets band, eller None.
+
+    Bandet som valts på dagens planerade pass gäller först (2026-11-29,
+    migrationen 20261129140000_planned_treadmill.sql), annars löparens eget
+    band.
 
     Fartkommentaren är vad BANDET visade. Har löparen ett mätt band
     (/lopband, web/src/lib/treadmill.ts) räknas den om till verklig fart:
@@ -615,8 +619,19 @@ def _treadmill_calibration(user_id: str) -> Optional[tuple[float, float, float]]
     eller före migrationen 20261128140000_treadmills.sql, används bandets fart
     som förut."""
     try:
-        prof = _sb_select("profiles", "treadmill_id", {"id": f"eq.{user_id}"})
-        band = (prof or [{}])[0].get("treadmill_id")
+        band = None
+        if day:
+            try:
+                planned = _sb_select(
+                    "planned_workouts", "treadmill_id",
+                    {"user_id": f"eq.{user_id}", "scheduled_date": f"eq.{day}", "treadmill_id": "not.is.null"},
+                )
+                band = (planned or [{}])[0].get("treadmill_id")
+            except Exception:
+                band = None  # kolumnen saknas före migrationen
+        if not band:
+            prof = _sb_select("profiles", "treadmill_id", {"id": f"eq.{user_id}"})
+            band = (prof or [{}])[0].get("treadmill_id")
         if not band:
             return None
         cal = _sb_select(
@@ -642,7 +657,6 @@ def _true_pace(pace: float, cal: Optional[tuple[float, float, float]]) -> float:
 
 def _apply_treadmill_pace_notes(user_id: str, activities: list[dict]) -> int:
     """Rättar löpbandspassens varv och distans efter löparens angivna fart."""
-    cal = None
     targets = [
         a for a in activities
         if ((a.get("activityType") or {}).get("typeKey") in TREADMILL_TYPES)
@@ -665,8 +679,7 @@ def _apply_treadmill_pace_notes(user_id: str, activities: list[dict]) -> int:
         )
         if not laps:
             continue
-        if cal is None:
-            cal = _treadmill_calibration(user_id) or ()
+        cal = _treadmill_calibration(user_id, (a.get("startTimeLocal") or "")[:10] or None)
         new_distance: dict[int, float] = {}
         for rep, first, last in _parse_pace_notes(a.get("description")):
             tol = max(3, 0.1 * rep)
@@ -678,7 +691,7 @@ def _apply_treadmill_pace_notes(user_id: str, activities: list[dict]) -> int:
             ]
             for i, lap in enumerate(group):
                 pace = first if len(group) == 1 else first + (last - first) * i / (len(group) - 1)
-                pace = _true_pace(pace, cal or None)
+                pace = _true_pace(pace, cal)
                 new_distance[lap["split_index"]] = float(lap["duration_seconds"]) / pace * 1000
         if not new_distance:
             continue

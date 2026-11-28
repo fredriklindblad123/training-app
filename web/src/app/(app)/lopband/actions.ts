@@ -126,3 +126,23 @@ export async function chooseTreadmill(formData: FormData) {
   revalidatePath("/lopband");
   revalidatePath("/dashboard");
 }
+
+/** Kör ett planerat pass på ett mätt band (null = inget band). */
+export async function setPlannedTreadmill(
+  plannedId: string,
+  treadmillId: string | null,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const supabase = await createClient();
+  const { error } = await supabase.from("planned_workouts").update({ treadmill_id: treadmillId }).eq("id", plannedId);
+  if (error) {
+    return {
+      ok: false,
+      error: error.message.includes("treadmill_id")
+        ? "Bandvalet är inte på plats i databasen än."
+        : "Kunde inte spara bandet för passet.",
+    };
+  }
+  revalidatePath("/dashboard");
+  revalidatePath("/calendar", "layout");
+  return { ok: true };
+}

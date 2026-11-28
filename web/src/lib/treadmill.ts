@@ -105,6 +105,12 @@ export function pointProblem(setKmh: number, actualKmh: number): string | null {
 /** Om linjen går att använda: ingen fart mellan 5:30 och 3:00/km hamnar
  * utanför MAX_BELT_ERROR. null = den går. */
 export function calibrationProblem(c: { slope: number; intercept: number }): string | null {
+  // Lutningen: ett band som ställs från 15 till 20 km/h måste gå märkbart
+  // fortare. En nästan platt linje betyder att farterna mätts fel eller
+  // skrivits in fel, inte att bandet är felkalibrerat.
+  if (c.slope < 0.6 || c.slope > 1.4) {
+    return "Farterna passar inte på en linje. Kontrollera att den inställda farten är rätt inskriven för varje mätning.";
+  }
   for (const k of [10.9, 15, 20]) {
     if (Math.abs((c.slope * k + c.intercept) / k - 1) > MAX_BELT_ERROR) {
       return "Farterna passar inte på en linje. Kontrollera att den inställda farten är rätt inskriven för varje mätning.";

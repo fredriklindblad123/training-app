@@ -11,6 +11,8 @@ import { dateKey, type DayStatus } from "@/lib/calendar-utils";
 import { DiaryMarkers } from "@/components/DiaryMarkers";
 import Link from "next/link";
 import { loadLactateTests } from "@/lib/lactate-tests";
+import { loadBandOptions, loadPlannedTreadmills } from "@/lib/treadmill-options";
+import { BeltForPass } from "@/components/BeltForPass";
 import type { ActivityCategory } from "@/lib/categories";
 import {
   saveManualActivity,
@@ -207,6 +209,14 @@ export async function DayContent({
   /* Dagens laktattester (lib/lactate-tests.ts). Inmatningen sker på
      Laktat-sidan sedan 2026-11-29; här visas det som finns och länken dit,
      med dagen och passet förvalda. */
+  /* Mätta löpband och valt band per planerat pass (BeltForPass). */
+  const [dayBands, dayPlannedBands] = await Promise.all([
+    loadBandOptions(supabase),
+    loadPlannedTreadmills(
+      supabase,
+      ((plannedWorkouts ?? []) as { id: string }[]).map((p) => p.id),
+    ),
+  ]);
   const dayLactate = ((await loadLactateTests(supabase, scopedUserId)) ?? []).filter((t) => t.testedOn === dateStr);
 
   const manualActivities = (activities ?? []).filter((a) => a.source === "manual");
@@ -472,6 +482,16 @@ export async function DayContent({
                               ? "Planerat"
                               : "Planerat · inte gjort ännu"}
                       </span>
+                      {planStatus !== "missed" && p.workout_type !== "strength" && p.workout_type !== "rest" && (
+                        <div className="mt-2 pl-4">
+                          <BeltForPass
+                            plannedId={p.id as string}
+                            targetPace={(p.target_pace_seconds_per_km as number | null) ?? null}
+                            bands={dayBands}
+                            chosenId={dayPlannedBands.get(p.id as string) ?? null}
+                          />
+                        </div>
+                      )}
                     </div>
                   ) : null}
                   {sess && (
