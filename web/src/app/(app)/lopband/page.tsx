@@ -75,7 +75,7 @@ export default async function LopbandPage() {
   return (
     <Page>
       <PageHeader title="Löpband" lead="Gruppens mätta band. Välj bandet på passet, så visas vad det ska ställas på." />
-      <TreadmillPanel bands={bands} />
+      <TreadmillPanel bands={bands} isCoach={scoped.role === "coach"} />
       <HowCalculated>
         <p>
           Bandets verkliga fart är bandets längd delat med tiden för ett varv. Appen tar tiden för varje gång

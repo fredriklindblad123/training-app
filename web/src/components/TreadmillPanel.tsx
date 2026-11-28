@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { CalibrationCurve } from "@/components/CalibrationCurve";
 import { TreadmillCalibrator, deviationText, kmhLabel, pace } from "@/components/TreadmillCalibrator";
 import { buttonClass, smallButtonClass } from "@/components/ui/controls";
@@ -32,7 +33,8 @@ const TABLE_PACES = [270, 255, 240, 225, 210, 195, 180];
 
 type Open = null | { kind: "new" } | { kind: "again"; band: BandView } | { kind: "loaded"; band: BandView };
 
-export function TreadmillPanel({ bands }: { bands: BandView[] }) {
+export function TreadmillPanel({ bands, isCoach }: { bands: BandView[]; isCoach: boolean }) {
+  const router = useRouter();
   const [open, setOpen] = useState<Open>(bands.length === 0 ? { kind: "new" } : null);
   const ordered = bands;
 
@@ -122,19 +124,20 @@ export function TreadmillPanel({ bands }: { bands: BandView[] }) {
                   {c?.loadedFactor != null ? "Kontrollmät med löpare igen" : "Kontrollmät med löpare"}
                 </button>
               )}
-              {b.mine && <BandPhotoButton treadmillId={b.id} hasPhoto={b.photoUrl != null} />}
-              {b.mine && (
-                <form
-                  action={deleteTreadmill}
-                  onSubmit={(e) => {
-                    if (!window.confirm(`Ta bort ${b.name} med alla mätningar? Det går inte att ångra.`)) e.preventDefault();
+              {(b.mine || isCoach) && <BandPhotoButton treadmillId={b.id} hasPhoto={b.photoUrl != null} />}
+              {(b.mine || isCoach) && (
+                <button
+                  type="button"
+                  className={smallButtonClass}
+                  onClick={async () => {
+                    if (!window.confirm(`Ta bort ${b.name} med alla mätningar? Det går inte att ångra.`)) return;
+                    const res = await deleteTreadmill(b.id);
+                    if (!res.ok) window.alert(res.error);
+                    else router.refresh();
                   }}
                 >
-                  <input type="hidden" name="treadmill_id" value={b.id} />
-                  <button type="submit" className={smallButtonClass}>
-                    Ta bort bandet
-                  </button>
-                </form>
+                  Ta bort bandet
+                </button>
               )}
             </div>
           </article>

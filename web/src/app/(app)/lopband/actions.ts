@@ -101,13 +101,22 @@ export async function saveLoadedCheck(input: { calibrationId: string; point: Cal
 
 /** Tar bort ett band med alla mätningar. Bara den som skapade bandet (RLS).
  * Löpare som hade bandet valt blir utan band (on delete set null). */
-export async function deleteTreadmill(formData: FormData) {
+export async function deleteTreadmill(id: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const supabase = await createClient();
-  const id = formData.get("treadmill_id") as string;
-  if (!id) return;
-  await supabase.from("treadmills").delete().eq("id", id);
+  if (!id) return { ok: false, error: "Inget band." };
+  // .select() för att se om raden faktiskt togs bort: RLS nekar tyst, och
+  // utan kontrollen hände ingenting synligt när en annan än skaparen tryckte.
+  const { data, error } = await supabase.from("treadmills").delete().eq("id", id).select("id");
+  if (error || !data || data.length === 0) {
+    return {
+      ok: false,
+      error:
+        "Databasen lät inte dig ta bort bandet. Tränare får ta bort band först när migrationen 20261129180000_treadmills_coach_manage.sql är körd.",
+    };
+  }
   revalidatePath("/lopband");
   revalidatePath("/dashboard");
+  return { ok: true };
 }
 
 /** Bild på bandet (2026-11-29). Förminskad i webbläsaren (lib/resize-image.ts).
