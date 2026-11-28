@@ -44,7 +44,6 @@ import { analyzeDiaryNote } from "@/lib/diary-text";
 import { reviewSession, type ReviewRep } from "@/lib/session-review";
 import {
   easyPartsFromLaps,
-  edgeLaps,
   qualityRange,
   sessionParts,
   SPLIT_CATEGORIES,
@@ -576,22 +575,45 @@ export async function DayContent({
                   <span aria-hidden className="text-[var(--ink-3)] transition-transform group-open:rotate-90">›</span>
                 </summary>
                 <div className="flex flex-col gap-3 px-4 pb-4">
+                  {/* Aktiviteter utan varv samma dag — oftast uppvärmning och
+                      nerjogg som egna aktiviteter. De hör till passet och
+                      räknas som distans; utan dem såg Varven ut att sakna dem. */}
+                  {garminActivities.some((a) => !(a.activity_splits?.length > 0)) && (
+                    <div className="flex flex-col gap-1 text-sm">
+                      {garminActivities
+                        .filter((a) => !(a.activity_splits?.length > 0))
+                        .map((a) => (
+                          <p key={a.id} className="tabular text-[var(--ink-2)]">
+                            <span className="text-[var(--foreground)]">{(a.name ?? "Pass").trim()}</span> ·{" "}
+                            {formatKm(a.distance_meters)} · {formatDuration(a.duration_seconds)}
+                            {a.distance_meters > 0 && a.duration_seconds > 0
+                              ? ` · ${formatPace(a.duration_seconds / (a.distance_meters / 1000))}`
+                              : ""}
+                            {a.category ? ` · ${CATEGORY_LABELS[a.category as ActivityCategory] ?? ""}` : ""}
+                          </p>
+                        ))}
+                    </div>
+                  )}
                   {garminActivities.filter((a) => a.activity_splits?.length > 0).map((a) => (
                     <div key={a.id} className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
                       <span className="col-span-2 font-medium text-[var(--foreground)] sm:col-span-4">{a.name ?? "Pass"}</span>
             {(() => {
-              // Tröskeldel och distansdel, samma delning som Analys räknar på.
-              const floor = THRESHOLD_FLOOR_PACE[scopedUserId];
-              if (floor == null || !SPLIT_CATEGORIES.has(a.category ?? "")) return null;
-              const e = edgeLaps((a.activity_splits ?? []) as SplitLap[], floor);
-              if (e.meters <= 0 || !(a.distance_meters > 0)) return null;
-              const qualityM = Math.max(0, a.distance_meters - e.meters);
+              /* Kvalitetsdel och distansdel för HELA passet, samma tal som
+                 summeringarna (dayEasyParts): uppvärmning och nerjogg som egna
+                 aktiviteter räknas med. Förut räknade raden bara inom den här
+                 aktiviteten, och 28/11 — uppvärmning och nerjogg som egna
+                 aktiviteter på band — stod det "distans 0,0 km, 0:47" (den
+                 sista vilan). */
+              const sess = daySessions.find((x) => x.dominantActivity.id === a.id);
+              const e = sess ? dayEasyParts.get(a.id) : undefined;
+              if (!sess || !e || e.meters < 100) return null;
+              const qualityM = Math.max(0, sess.distanceMeters - e.meters);
               return (
                 <p className="col-span-2 text-xs text-[var(--ink-2)] sm:col-span-4">
-                  {CATEGORY_LABELS[a.category as ActivityCategory] ?? "Kvalitet"}{" "}
-                  {formatKm(qualityM)} · distans (uppvärmning och nerjogg) {formatKm(e.meters)},{" "}
-                  {formatDuration(e.seconds)}. Varv långsammare än{" "}
-                  {formatPace(THRESHOLD_FLOOR_PACE[scopedUserId] ?? null)} räknas som distans.
+                  {CATEGORY_LABELS[a.category as ActivityCategory] ?? "Kvalitet"} {formatKm(qualityM)} · distans
+                  (uppvärmning och nerjogg) {formatKm(e.meters)}, {formatDuration(e.seconds)}. Varv och egna
+                  aktiviteter långsammare än {formatPace(THRESHOLD_FLOOR_PACE[scopedUserId] ?? null)} räknas som
+                  distans.
                 </p>
               );
             })()}
@@ -667,7 +689,10 @@ export async function DayContent({
                             <td className="py-1 pr-3">{edge ?? (s.is_rest ? "vila" : repNr)}</td>
                             <td className="pr-3">{formatKm(dist)}</td>
                             <td className="pr-3">{formatDuration(dur)}</td>
-                            <td className="pr-3">{formatPace(pace)}</td>
+                            {/* En vila där man stått still ger fart som 57:57/km —
+                                ett tal utan mening. Långsammare än 15:00/km visas
+                                som streck. */}
+                            <td className="pr-3">{pace != null && pace <= 900 ? formatPace(pace) : "–"}</td>
                             <td className="pr-3">{s.avg_hr ? Math.round(s.avg_hr) : "–"}</td>
                             <td className={hrEnd != null ? "font-semibold text-[var(--foreground)]" : ""}>{hrEnd ?? "–"}</td>
                           </tr>
