@@ -84,24 +84,30 @@ export function revolutionsFrom(times: number[]): Revolutions | null {
  * linje, men inte att se om den stämmer; med tre syns en felmätning. */
 export const MIN_SPEEDS = 3;
 
-/** Största rimliga fel på ett band. Ett band som går mer än 15 % fel är
- * nästan alltid en felmätning: fel längd, fel fart inskriven, eller ett
- * streck som räknats två gånger per varv. */
-export const MAX_BELT_ERROR = 0.15;
+/** Gränsen för vad som kan vara bandets eget fel (2026-11-28).
+ *
+ * Ett band kan gå mycket fel — 15–20 % har uppmätts och är just det
+ * mätningen ska fånga, så det får aldrig avvisas som "troligen fel längd".
+ * Det som stoppas är bara det som inte kan vara bandet: dubbla farten
+ * (två streck, eller samma streck räknat två gånger per varv) eller halva
+ * (varannan passage missad). Därför 40 %, långt från både 0 och 100 %. */
+export const MAX_BELT_ERROR = 0.4;
 
-/** Varför en uppmätt fart inte är rimlig, i klartext. null = den är det. */
+/** Varför en uppmätt fart inte kan vara bandets eget fel. null = den kan det. */
 export function pointProblem(setKmh: number, actualKmh: number): string | null {
   const err = actualKmh / setKmh - 1;
   if (Math.abs(err) <= MAX_BELT_ERROR) return null;
-  return `Uppmätt ${(Math.abs(err) * 100).toFixed(0)} % ${err < 0 ? "långsammare" : "fortare"} än inställt. Kontrollera bandets längd och att bandet står på farten du skrev in.`;
+  return err > 0
+    ? `Uppmätt ${(err * 100).toFixed(0)} % fortare än inställt. Det ser ut som att strecket räknats mer än en gång per varv – finns det fler streck eller märken på bandet?`
+    : `Uppmätt ${(-err * 100).toFixed(0)} % långsammare än inställt. Det ser ut som att passager har missats – syns strecket tydligt varje varv?`;
 }
 
-/** Om linjen är rimlig: lutningen nära 1 och ingen fart mellan 5:30 och
- * 3:00/km som hamnar mer än 15 % fel. null = den är det. */
+/** Om linjen går att använda: ingen fart mellan 5:30 och 3:00/km hamnar
+ * utanför MAX_BELT_ERROR. null = den går. */
 export function calibrationProblem(c: { slope: number; intercept: number }): string | null {
   for (const k of [10.9, 15, 20]) {
     if (Math.abs((c.slope * k + c.intercept) / k - 1) > MAX_BELT_ERROR) {
-      return "Farterna passar inte på en linje. Någon av dem är troligen felmätt eller har fel inställd fart.";
+      return "Farterna passar inte på en linje. Kontrollera att den inställda farten är rätt inskriven för varje mätning.";
     }
   }
   return null;
