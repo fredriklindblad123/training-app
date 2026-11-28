@@ -132,6 +132,55 @@ export async function loadLactateTests(
   }));
 }
 
+/** Stegtestets upplägg, efter Aktivitus test 29/9 (2026-11-29, begärt):
+ * gruppens egna stegtest görs på samma sätt, så att de går att jämföra med
+ * det och med varandra. Löpband utan lutning, vilovärde före start, 4 min
+ * per steg från 10 km/h och 1 km/h mer per steg, stick, puls och Borg i
+ * slutet av varje steg, tills löparen inte orkar fullfölja ett steg. */
+export const STEP_PROTOCOL = {
+  surface: "lopband" as const,
+  inclinePct: 0,
+  stepMinutes: 4,
+  startKmh: 10,
+  incrementKmh: 1,
+  steps: 7,
+};
+
+/** Ett stegtest som bara finns i den gamla modellen (hr_zone_sets +
+ * lactate_test_steps), som ett test i den nya — så att Aktivitus test 29/9
+ * syns på Laktat även innan migrationen 20261129120000 körts. */
+export function legacyStepTest(zoneSet: LabZoneSet, steps: LactateTestStep[]): LactateTest {
+  let n = 0;
+  return {
+    id: `zone-${zoneSet.id}`,
+    testedOn: zoneSet.validFrom,
+    kind: "steg",
+    surface: "lopband",
+    inclinePct: 0,
+    analyzer: "Aktivitus (laboratorium)",
+    treadmillName: null,
+    activity: null,
+    lt1Hr: zoneSet.lt1Hr,
+    lt1SpeedKmh: zoneSet.lt1SpeedKmh,
+    lt2Hr: zoneSet.lt2Hr,
+    lt2SpeedKmh: zoneSet.lt2SpeedKmh,
+    note: null,
+    zoneSetId: zoneSet.id,
+    samples: steps
+      .filter((s) => s.lactateMmol != null)
+      .map((s, i) => ({
+        seq: i,
+        label: s.speedKmh == null ? "Vila" : `Steg ${++n}`,
+        offsetSeconds: s.offsetSeconds,
+        speedKmh: s.speedKmh,
+        beltSpeedKmh: null,
+        heartRate: s.heartRate,
+        lactateMmol: s.lactateMmol!,
+        rpe: s.rpe,
+      })),
+  };
+}
+
 /** Ett stegtest i den form diagrammet (LactateTestChart) ritar. Zonerna
  * bakom pulskurvan kommer från testets egen zonuppsättning när den finns,
  * annars från de tolkade trösklarna; utan trösklar ritas inga zoner. */
@@ -165,7 +214,9 @@ export function chartInput(
       z3Low: lt1,
       z4Low: lt2,
       z5Low: lt2 + 5,
-      maxHr: null,
+      // Högsta pulsen på testet: övre kanten på den höga zonen, som i
+      // laboratoriets diagram.
+      maxHr: hrs.length ? Math.max(...hrs) : null,
       lt1Hr: test.lt1Hr,
       lt2Hr: test.lt2Hr,
       lt1SpeedKmh: test.lt1SpeedKmh,

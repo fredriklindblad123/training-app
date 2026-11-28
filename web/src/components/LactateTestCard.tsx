@@ -21,7 +21,7 @@ export function testMeta(t: LactateTest): string {
   return [
     `${formatDateShort(t.testedOn)} ${t.testedOn.slice(0, 4)}`,
     SURFACE_LABELS[t.surface] ?? t.surface,
-    t.surface === "lopband" && t.inclinePct != null ? `${kmh1(t.inclinePct)} % lutning` : null,
+    t.surface === "lopband" && t.inclinePct != null ? (t.inclinePct === 0 ? "ingen lutning" : `${kmh1(t.inclinePct)} % lutning`) : null,
     t.analyzer,
   ]
     .filter(Boolean)
@@ -70,6 +70,12 @@ export function LactateTestCard({
         </div>
       )}
 
+      {chart && (
+        <p className="max-w-3xl text-sm text-[var(--ink-2)]">
+          Stegtest{test.surface === "lopband" ? " på löpband" : ""}: farten ökar varje steg, och puls, laktat och
+          ansträngning mäts i slutet av steget.
+        </p>
+      )}
       {chart && <LactateTestChart set={chart.set} steps={chart.steps} />}
 
       {!chart && (

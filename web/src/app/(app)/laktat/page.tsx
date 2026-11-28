@@ -2,8 +2,8 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getScopedProfile, resolveScopedUserId, viewableAthletes } from "@/lib/auth-scope";
 import { getViewMode } from "@/lib/view-mode";
-import { loadLatestLabZoneSet } from "@/lib/zone-sources";
-import { loadLactateTests } from "@/lib/lactate-tests";
+import { loadLactateTestSteps, loadLatestLabZoneSet } from "@/lib/zone-sources";
+import { legacyStepTest, loadLactateTests, type LactateTest } from "@/lib/lactate-tests";
 import { Page, PageHeader } from "@/components/ui/Page";
 import { EmptyState, Eyebrow, HowCalculated } from "@/components/ui/Explain";
 import { CollapsibleSection } from "@/components/ui/CollapsibleSection";
@@ -26,7 +26,17 @@ export default async function LaktatPage({ searchParams }: { searchParams: Promi
   const q = scoped.role === "coach" && !runnerMode ? `athlete=${userId}` : "";
 
   const [tests, zoneSet] = await Promise.all([loadLactateTests(supabase, userId), loadLatestLabZoneSet(supabase, userId)]);
-  const steg = (tests ?? []).filter((t) => t.kind === "steg");
+  /* Ett stegtest som bara finns som zonuppsättning (Aktivitus 29/9 före
+     migrationen) visas ändå, ritat som de andra. Det går inte att ta bort
+     härifrån: det är zonerna Form räknar med. */
+  const legacySteps =
+    zoneSet && zoneSet.source === "test_lactate" && !(tests ?? []).some((t) => t.zoneSetId === zoneSet.id)
+      ? await loadLactateTestSteps(supabase, zoneSet.id)
+      : [];
+  const legacy: LactateTest[] = zoneSet && legacySteps.length > 1 ? [legacyStepTest(zoneSet, legacySteps)] : [];
+  const steg = [...(tests ?? []).filter((t) => t.kind === "steg"), ...legacy].sort((a, b) =>
+    b.testedOn.localeCompare(a.testedOn),
+  );
   const pass = (tests ?? []).filter((t) => t.kind === "pass");
   const [latest, ...older] = steg;
 
@@ -46,20 +56,20 @@ export default async function LaktatPage({ searchParams }: { searchParams: Promi
         </Link>
       </div>
 
-      {tests == null ? (
+      {tests == null && legacy.length === 0 ? (
         <EmptyState title="Laktattesterna är inte på plats än">Databasen saknar tabellerna för testerna.</EmptyState>
       ) : (
         <>
           <section className="flex flex-col gap-2.5">
             <Eyebrow>{latest ? "Senaste stegtest" : "Stegtest"}</Eyebrow>
             {latest ? (
-              <LactateTestCard test={latest} zoneSet={zoneSet} canDelete />
+              <LactateTestCard test={latest} zoneSet={zoneSet} canDelete={!latest.id.startsWith("zone-")} />
             ) : (
               <EmptyState title="Inget stegtest än">Ett stegtest ger trösklarna i puls och fart.</EmptyState>
             )}
             {older.map((t) => (
               <CollapsibleSection key={t.id} title={`Stegtest ${t.testedOn}`} meta={testMeta(t)}>
-                <LactateTestCard test={t} zoneSet={zoneSet} canDelete />
+                <LactateTestCard test={t} zoneSet={zoneSet} canDelete={!t.id.startsWith("zone-")} />
               </CollapsibleSection>
             ))}
           </section>

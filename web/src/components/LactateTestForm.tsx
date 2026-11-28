@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { buttonClass, fieldClass, primaryButtonClass, textareaClass } from "@/components/ui/controls";
-import { ANALYZERS, SURFACE_LABELS } from "@/lib/lactate-tests";
+import { ANALYZERS, STEP_PROTOCOL, SURFACE_LABELS } from "@/lib/lactate-tests";
 import { parseBeltSpeed } from "@/lib/treadmill";
 import { saveLactateTest, type SampleInput } from "@/app/(app)/laktat/actions";
 
@@ -23,8 +23,17 @@ type Row = { label: string; speed: string; hr: string; mmol: string; rpe: string
 
 const emptyRow = (label = ""): Row => ({ label, speed: "", hr: "", mmol: "", rpe: "" });
 
+/** Stegen förifyllda efter upplägget från Aktivitus test (STEP_PROTOCOL):
+ * 10, 11, 12 … km/h. Fart som inte körs lämnas utan laktat och hoppas över. */
 function stegRows(): Row[] {
-  return [emptyRow("Vila"), ...Array.from({ length: 6 }, (_, i) => emptyRow(`Steg ${i + 1}`))];
+  const p = STEP_PROTOCOL;
+  return [
+    emptyRow("Vila"),
+    ...Array.from({ length: p.steps }, (_, i) => ({
+      ...emptyRow(`Steg ${i + 1}`),
+      speed: (p.startKmh + i * p.incrementKmh).toFixed(1).replace(".", ","),
+    })),
+  ];
 }
 function passRows(): Row[] {
   return [emptyRow("Efter rep 1"), emptyRow(""), emptyRow("")];
@@ -59,10 +68,10 @@ export function LactateTestForm({
   const [date, setDate] = useState(initialDate);
   const [activityId, setActivityId] = useState<string>(initialActivity ?? "");
   const [surface, setSurface] = useState<Surface>(initialKind === "steg" ? "lopband" : "bana_ute");
-  const [incline, setIncline] = useState("0");
+  const [incline, setIncline] = useState(String(STEP_PROTOCOL.inclinePct));
   const [treadmillId, setTreadmillId] = useState(defaultTreadmill ?? "");
   const [analyzer, setAnalyzer] = useState(ANALYZERS[0]);
-  const [stepMin, setStepMin] = useState("4");
+  const [stepMin, setStepMin] = useState(String(STEP_PROTOCOL.stepMinutes));
   const [rows, setRows] = useState<Row[]>(initialKind === "steg" ? stegRows() : passRows());
   const [lt, setLt] = useState({ lt1Hr: "", lt1Speed: "", lt2Hr: "", lt2Speed: "" });
   const [useAsThresholds, setUseAsThresholds] = useState(false);
@@ -147,6 +156,17 @@ export function LactateTestForm({
           </button>
         ))}
       </div>
+
+      {kind === "steg" && (
+        <div className="flex flex-col gap-1 rounded-[10px] px-3 py-2.5 text-sm text-[var(--ink-2)]" style={{ backgroundColor: "var(--surface-insight)" }}>
+          <span className="font-semibold text-[var(--foreground)]">Samma upplägg som testet 29/9</span>
+          <span>
+            Löpband utan lutning. Stick i vila före start. Sedan {STEP_PROTOCOL.stepMinutes} minuter per steg från{" "}
+            {STEP_PROTOCOL.startKmh} km/h, {STEP_PROTOCOL.incrementKmh} km/h mer per steg. Laktat, puls och Borg i slutet
+            av varje steg, tills ett steg inte går att fullfölja. Då går testet att jämföra med det förra.
+          </span>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-3">
         <label className="flex flex-col gap-1 text-sm">
@@ -241,7 +261,7 @@ export function LactateTestForm({
             <input
               value={r.speed}
               onChange={(e) => setRow(i, { speed: e.target.value })}
-              placeholder={r.label === "Vila" ? "–" : i === (kind === "steg" ? 1 : 0) ? "4:00" : ""}
+              placeholder={r.label === "Vila" ? "–" : i === 0 ? "4:00" : ""}
               disabled={kind === "steg" && r.label === "Vila"}
               inputMode="decimal"
               aria-label="Fart"
