@@ -14,6 +14,8 @@ import { loadLactateTests } from "@/lib/lactate-tests";
 import { loadBandOptions, loadPlannedTreadmills } from "@/lib/treadmill-options";
 import { BeltForPass } from "@/components/BeltForPass";
 import { OpenOnHash } from "@/components/OpenOnHash";
+import { LapSections, type MergedSplitRow } from "@/components/LapSections";
+import { buildLapActivities } from "@/lib/day-laps";
 import { TreadmillBadge, isTreadmillPass } from "@/components/TreadmillBadge";
 import type { ActivityCategory } from "@/lib/categories";
 import {
@@ -30,7 +32,6 @@ import {
   deletePlannedRepGroup,
 } from "@/app/(app)/calendar/[year]/[month]/[day]/actions";
 import {
-  formatDuration,
   formatPace,
   formatKm,
   formatHoursMinutes,
@@ -44,9 +45,7 @@ import { analyzeDiaryNote } from "@/lib/diary-text";
 import { reviewSession, type ReviewRep } from "@/lib/session-review";
 import {
   easyPartsFromLaps,
-  qualityRange,
   sessionParts,
-  SPLIT_CATEGORIES,
   THRESHOLD_FLOOR_PACE,
   type SplitLap,
 } from "@/lib/quality-split";
@@ -179,15 +178,6 @@ export async function DayContent({
     fetchRepStats(supabase, activityIds),
   ]);
 
-  type MergedSplitRow = {
-    activity_id: string;
-    split_index: number;
-    parts: number;
-    is_rest: boolean;
-    distance_meters: number | null;
-    duration_seconds: number | null;
-    avg_hr: number | null;
-  };
   const splitsByActivity = new Map<string, MergedSplitRow[]>();
   for (const r of (mergedSplitRows ?? []) as MergedSplitRow[]) {
     splitsByActivity.set(r.activity_id, [...(splitsByActivity.get(r.activity_id) ?? []), r]);
@@ -574,137 +564,17 @@ export async function DayContent({
                   Varven
                   <span aria-hidden className="text-[var(--ink-3)] transition-transform group-open:rotate-90">›</span>
                 </summary>
-                <div className="flex flex-col gap-3 px-4 pb-4">
-                  {/* Aktiviteter utan varv samma dag — oftast uppvärmning och
-                      nerjogg som egna aktiviteter. De hör till passet och
-                      räknas som distans; utan dem såg Varven ut att sakna dem. */}
-                  {garminActivities.some((a) => !(a.activity_splits?.length > 0)) && (
-                    <div className="flex flex-col gap-1 text-sm">
-                      {garminActivities
-                        .filter((a) => !(a.activity_splits?.length > 0))
-                        .map((a) => (
-                          <p key={a.id} className="tabular text-[var(--ink-2)]">
-                            <span className="text-[var(--foreground)]">{(a.name ?? "Pass").trim()}</span> ·{" "}
-                            {formatKm(a.distance_meters)} · {formatDuration(a.duration_seconds)}
-                            {a.distance_meters > 0 && a.duration_seconds > 0
-                              ? ` · ${formatPace(a.duration_seconds / (a.distance_meters / 1000))}`
-                              : ""}
-                            {a.category ? ` · ${CATEGORY_LABELS[a.category as ActivityCategory] ?? ""}` : ""}
-                          </p>
-                        ))}
-                    </div>
-                  )}
-                  {garminActivities.filter((a) => a.activity_splits?.length > 0).map((a) => (
-                    <div key={a.id} className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
-                      <span className="col-span-2 font-medium text-[var(--foreground)] sm:col-span-4">{a.name ?? "Pass"}</span>
-            {(() => {
-              /* Kvalitetsdel och distansdel för HELA passet, samma tal som
-                 summeringarna (dayEasyParts): uppvärmning och nerjogg som egna
-                 aktiviteter räknas med. Förut räknade raden bara inom den här
-                 aktiviteten, och 28/11 — uppvärmning och nerjogg som egna
-                 aktiviteter på band — stod det "distans 0,0 km, 0:47" (den
-                 sista vilan). */
-              const sess = daySessions.find((x) => x.dominantActivity.id === a.id);
-              const e = sess ? dayEasyParts.get(a.id) : undefined;
-              if (!sess || !e || e.meters < 100) return null;
-              const qualityM = Math.max(0, sess.distanceMeters - e.meters);
-              return (
-                <p className="col-span-2 text-xs text-[var(--ink-2)] sm:col-span-4">
-                  {CATEGORY_LABELS[a.category as ActivityCategory] ?? "Kvalitet"} {formatKm(qualityM)} · distans
-                  (uppvärmning och nerjogg) {formatKm(e.meters)}, {formatDuration(e.seconds)}. Varv och egna
-                  aktiviteter långsammare än {formatPace(THRESHOLD_FLOOR_PACE[scopedUserId] ?? null)} räknas som
-                  distans.
-                </p>
-              );
-            })()}
-            {a.activity_splits?.length > 0 && (
-              <div className="col-span-2 mt-2 sm:col-span-4">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="text-left text-[var(--ink-3)]">
-                      <th className="pr-3 font-normal">#</th>
-                      <th className="pr-3 font-normal">Distans</th>
-                      <th className="pr-3 font-normal">Tid</th>
-                      <th className="pr-3 font-normal">Pace</th>
-                      <th className="pr-3 font-normal">Snittpuls</th>
-                      <th className="font-normal">Slutpuls</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {/* Varven kommer färdigt hopslagna från merged_splits.
-                        Klockan delar en repetition mitt itu vid varje
-                        kilometer, så 5×1600 m låg som tio rader: 1000 + 600,
-                        1000 + 600 … Tabellen visade dem rått och passet gick
-                        inte att känna igen. Regeln och dess undantag står i
-                        migrationen merged_splits_single_source. */}
-                    {(() => {
-                      let repNr = 0;
-                      const rows = splitsByActivity.get(a.id) ?? [];
-                      // Uppvärmning och nerjogg i ett kvalitetspass: varven
-                      // före första och efter sista varvet i tröskelfart
-                      // (lib/quality-split.ts). De är distans, inte rep.
-                      const floor = THRESHOLD_FLOOR_PACE[scopedUserId];
-                      const range =
-                        floor != null && SPLIT_CATEGORIES.has(a.category ?? "")
-                          ? qualityRange(
-                              rows.map((r) => ({
-                                isRest: r.is_rest,
-                                meters: r.distance_meters,
-                                seconds: r.duration_seconds,
-                              })),
-                              floor,
-                            )
-                          : null;
-                      return rows.map((s, i) => {
-                        const edge =
-                          range == null
-                            ? null
-                            : i < range.first
-                              ? "uppvärmning"
-                              : i > range.last && !s.is_rest
-                                ? "nerjogg"
-                                : null;
-                        if (!s.is_rest && !edge) repNr += 1;
-                        const dist = s.distance_meters ?? 0;
-                        const dur = s.duration_seconds ?? 0;
-                        const pace = dist > 0 ? dur / (dist / 1000) : null;
-                        /* Slutpuls (2026-11-27, begärt): pulsen i slutet av
-                           repet, samma mått som tröskelväxeln på Form. Ett
-                           sammanslaget rep är klockans varv i följd från
-                           split_index fram till nästa rad, så slutpulsen är
-                           det sista av dem. Bara för rep — i en vila eller
-                           uppvärmning betyder slutpulsen något annat. */
-                        const nextStart = rows[i + 1]?.split_index ?? Number.POSITIVE_INFINITY;
-                        const lastLap = ((a.activity_splits ?? []) as { split_index: number; hr_end: number | null }[])
-                          .filter((l) => l.split_index >= s.split_index && l.split_index < nextStart)
-                          .sort((x, y) => y.split_index - x.split_index)[0];
-                        const hrEnd = !s.is_rest && !edge && lastLap?.hr_end != null ? Math.round(Number(lastLap.hr_end)) : null;
-                        return (
-                          <tr
-                            key={s.split_index}
-                            className={`border-t border-[var(--line)] ${
-                              s.is_rest || edge ? "text-[var(--ink-3)]" : ""
-                            }`}
-                          >
-                            <td className="py-1 pr-3">{edge ?? (s.is_rest ? "vila" : repNr)}</td>
-                            <td className="pr-3">{formatKm(dist)}</td>
-                            <td className="pr-3">{formatDuration(dur)}</td>
-                            {/* En vila där man stått still ger fart som 57:57/km —
-                                ett tal utan mening. Långsammare än 15:00/km visas
-                                som streck. */}
-                            <td className="pr-3">{pace != null && pace <= 900 ? formatPace(pace) : "–"}</td>
-                            <td className="pr-3">{s.avg_hr ? Math.round(s.avg_hr) : "–"}</td>
-                            <td className={hrEnd != null ? "font-semibold text-[var(--foreground)]" : ""}>{hrEnd ?? "–"}</td>
-                          </tr>
-                        );
-                      });
-                    })()}
-                  </tbody>
-                </table>
-              </div>
-            )}
-                    </div>
-                  ))}
+                <div className="px-4 pb-4">
+                  <LapSections
+                    activities={buildLapActivities(
+                      (activities ?? []) as unknown as Parameters<typeof buildLapActivities>[0],
+                      splitsByActivity,
+                      daySessions,
+                      dayEasyParts,
+                      THRESHOLD_FLOOR_PACE[scopedUserId] ?? null,
+                    )}
+                    floor={THRESHOLD_FLOOR_PACE[scopedUserId] ?? null}
+                  />
                 </div>
               </details>
             )}

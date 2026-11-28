@@ -12,7 +12,8 @@ import { CATEGORY_LABELS, categoryColorVar, isActivityCategory } from "@/lib/cat
 import { WORKOUT_LABELS, workoutTypeColorVar, type WorkoutType } from "@/lib/planning";
 import { describePlannedWorkout, type RepGroupLike } from "@/lib/workout-summary";
 import { LinkPending } from "@/components/ui/LinkPending";
-import { SessionDetail, type SplitRow } from "@/components/SessionDetail";
+import { type SplitRow } from "@/components/SessionDetail";
+import { LapSections, type LapActivity } from "@/components/LapSections";
 import type { SessionReview } from "@/lib/session-review";
 
 /* Dagens pass, överst på adeptens dashboard. Rubriken hette "Idag" fram
@@ -95,12 +96,16 @@ export function TodaySession({
   planned,
   done,
   href,
-  labSet = null,
   thresholds = null,
   bands = [],
   plannedBands = {},
+  laps = [],
+  lapFloor = null,
   children,
 }: {
+  /** Dagens varvtabell, samma som dagvyns (lib/day-laps.ts). */
+  laps?: LapActivity[];
+  lapFloor?: number | null;
   /** Mätta löpband att välja för dagens pass (lib/treadmill-options.ts). */
   bands?: BandOption[];
   /** Valt band per planerat pass, id → band-id. */
@@ -265,38 +270,34 @@ export function TodaySession({
       </Link>
       {/* Varven och resten av läsningen, utfällbart (2026-11-29, begärt).
           Utanför länken: en utfällning inuti en länk navigerar bort. */}
-      {pairPlanDone(planned, done, (p) => p.workout_type, (d) => d.category)
-        .filter(({ done: d }) => d && (d.splits.length > 0 || d.review || (d.easy && d.easy.meters > 0)))
-        .map(({ plan: p, done: d }) => {
-          const g = p && d ? gapFor(p, d) : null;
-          const reps = d!.reps?.reps ?? 0;
-          return (
-            <details key={d!.id} className="group border-t border-[var(--line)]">
-              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-4 text-sm text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
-                {d!.splits.length > 0 ? `Varv och detaljer${reps > 1 ? ` · ${reps} rep` : ""}` : "Detaljer"}
-                <span aria-hidden className="text-[var(--ink-3)] transition-transform group-open:rotate-90">›</span>
-              </summary>
-              <div className="flex flex-col gap-2 px-4 pb-4 text-sm text-[var(--ink-2)]">
-                {d!.easy && d!.easy.meters > 0 && <p>Varav uppvärmning och nerjogg {formatKm(d!.easy.meters)}.</p>}
-                {d!.review?.lines.map((line, li) => <p key={li}>{line}</p>)}
-                {d!.review?.caveat && <p className="text-xs text-[var(--ink-3)]">{d!.review.caveat}</p>}
-                {g?.note && <p className="text-xs text-[var(--ink-3)]">{g.note}</p>}
-                <SessionDetail
-                  splits={d!.splits}
-                  category={d!.category}
-                  summary={{
-                    distanceMeters: d!.distanceMeters,
-                    durationSeconds: d!.durationSeconds,
-                    avgHr: d!.avgHr,
-                    zoneSeconds: d!.zoneSeconds,
-                    labZoneSeconds: d!.labZoneSeconds,
-                  }}
-                  labSet={labSet}
-                />
-              </div>
-            </details>
-          );
-        })}
+      {done.length > 0 && (laps.length > 0 || done.some((d) => d.review || (d.easy && d.easy.meters > 0))) && (
+        <details className="group border-t border-[var(--line)]">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-4 text-sm text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
+            {laps.length > 0 ? "Varv och detaljer" : "Detaljer"}
+            <span aria-hidden className="text-[var(--ink-3)] transition-transform group-open:rotate-90">›</span>
+          </summary>
+          <div className="flex flex-col gap-3 px-4 pb-4">
+            {pairPlanDone(planned, done, (p) => p.workout_type, (d) => d.category)
+              .filter(({ done: d }) => d)
+              .map(({ plan: p, done: d }) => {
+                const g = p && d ? gapFor(p, d) : null;
+                const lines = [...(d!.review?.lines ?? [])];
+                if (lines.length === 0 && !d!.review?.caveat && !g?.note) return null;
+                return (
+                  <div key={d!.id} className="flex flex-col gap-1 text-sm text-[var(--ink-2)]">
+                    {lines.map((line, li) => (
+                      <p key={li}>{line}</p>
+                    ))}
+                    {d!.review?.caveat && <p className="text-xs text-[var(--ink-3)]">{d!.review.caveat}</p>}
+                    {g?.note && <p className="text-xs text-[var(--ink-3)]">{g.note}</p>}
+                  </div>
+                );
+              })}
+            {/* Samma varvtabell som dagvyn (components/LapSections.tsx). */}
+            {laps.length > 0 && <LapSections activities={laps} floor={lapFloor} />}
+          </div>
+        </details>
+      )}
       {/* Löpband för de pass som inte är gjorda än (2026-11-29). Utanför
           länken: en väljare inuti en länk navigerar bort vid varje tryck. */}
       {pairPlanDone(planned, done, (p) => p.workout_type, (d) => d.category)

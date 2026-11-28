@@ -1,6 +1,6 @@
 import { matchPlanToSessions, summarizeCompliance, type PlannedWorkout } from "@/lib/plan-matching";
 import { sessionKm } from "@/lib/block-analysis";
-import { fetchEasyParts } from "@/lib/quality-split";
+import { fetchEasyParts, THRESHOLD_FLOOR_PACE } from "@/lib/quality-split";
 import Link from "next/link";
 import { formatDateShort, formatMinutes, formatNumber } from "@/lib/format";
 import { PageHeader } from "@/components/ui/Page";
@@ -11,7 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getScopedProfile, resolveScopedUserId } from "@/lib/auth-scope";
 import { BASELINE_WINDOW_DAYS, computeDailyStatus } from "@/lib/daily-status";
 import { isoWeekStart } from "@/lib/stats-utils";
-import { QUALITY_WORKOUT_TYPES } from "@/lib/planning";
+import { QUALITY_WORKOUT_TYPES, addDays } from "@/lib/planning";
 import { buildReadinessAlert } from "@/lib/readiness-alert";
 import {
   SESSION_ACTIVITY_COLUMNS,
@@ -26,6 +26,7 @@ import { fetchRepStats, weekGap, type GapThresholds, type WeekPlanRow } from "@/
 import { PlanGapTiles } from "@/components/PlanGapTable";
 import { getViewMode } from "@/lib/view-mode";
 import { loadBandOptions, loadPlannedTreadmills } from "@/lib/treadmill-options";
+import { loadDayLaps } from "@/lib/day-laps";
 import { TodaySession, dayAccent, type TodayPlanned } from "@/components/TodaySession";
 import { reviewSession, type ReviewRep, type SessionReview } from "@/lib/session-review";
 import type { PhaseType } from "@/lib/planning";
@@ -421,9 +422,10 @@ export default async function DashboardPage({
   ]);
   /* Mätta löpband och valt band per dagens pass (BeltForPass). */
   const todayPlannedIds = ((todayPlannedRows ?? []) as unknown as { id: string }[]).map((p) => p.id);
-  const [bandOptions, plannedBandMap] = await Promise.all([
+  const [bandOptions, plannedBandMap, todayLaps] = await Promise.all([
     loadBandOptions(supabase),
     loadPlannedTreadmills(supabase, todayPlannedIds),
+    loadDayLaps(supabase, scopedUserId, todayKey, toDateKey(addDays(new Date(`${todayKey}T12:00:00`), 1))),
   ]);
   const gapThresholds: GapThresholds = {
     lt1: gapProfile?.lt1_hr ?? null,
@@ -534,6 +536,8 @@ export default async function DashboardPage({
           rättas. --------------------------------------------------------- */}
       <TodaySession
         bands={bandOptions}
+        laps={todayLaps}
+        lapFloor={THRESHOLD_FLOOR_PACE[scopedUserId] ?? null}
         plannedBands={Object.fromEntries(plannedBandMap)}
         planned={(todayPlannedRows ?? []) as unknown as TodayPlanned[]}
         /* Varven hör till EN aktivitet, och funktionen svarar bara för den
