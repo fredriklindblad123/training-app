@@ -2,19 +2,17 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { BeltCounter } from "@/components/BeltCounter";
+import { BeltCounter, MIN_TEST_SECONDS } from "@/components/BeltCounter";
 import { buttonClass, fieldClass, primaryButtonClass } from "@/components/ui/controls";
 import { CalibrationCurve } from "@/components/CalibrationCurve";
-import { MIN_TEST_SECONDS } from "@/components/BeltCounter";
 import {
-  MIN_SPEEDS,
-  pointProblem,
-  revolutionsProblem,
   fitCalibration,
   kmhFrom,
   kmhToPace,
   parseBeltSpeed,
+  pointProblem,
   revolutionsFrom,
+  revolutionsProblem,
   type CalibrationPoint,
 } from "@/lib/treadmill";
 import { saveCalibration, saveLoadedCheck } from "@/app/(app)/lopband/actions";
@@ -22,10 +20,32 @@ import { saveCalibration, saveLoadedCheck } from "@/app/(app)/lopband/actions";
 /* Mätningen av ett löpband, steg för steg (2026-11-28). Se lib/treadmill.ts
  * för räkningen och BeltCounter för själva varvräkningen.
  *
+ * FASTA FARTER: 4:00, 3:30 och 3:00/km. Det är farterna mellan 3:00 och
+ * 4:00 som ska stämma — tröskel, intervaller och tävlingsfart — så det är
+ * där linjen mäts. Fritt valda farter gav kalibreringar som spände över
+ * 5:00–3:15 och var säkrast just där de inte behövdes. Tre farter i samma
+ * spann: två ger alltid en linje, den tredje visar om den håller.
+ *
+ * Bandet visar antingen min/km eller km/h, och de jämna värdena skiljer
+ * sig: 3:30/km är 17,14 km/h, men ett km/h-band ställs på 17,1. Därför
+ * väljs vad bandet visar, och farterna är de jämna värdena i den enheten.
+ * Går bandet inte upp i 3:00/km mäts dess högsta fart i stället.
+ *
  * Tre lägen:
  * - nytt band: namn och längd först, sedan farterna
  * - mät igen: samma band och längd, nya farter
- * - kontroll med löpare: en enda fart, jämförd med linjen för tomt band */
+ * - kontroll med löpare: en enda fart, 3:30/km, jämförd med linjen för tomt band */
+
+type Unit = "pace" | "kmh";
+
+/** Testfarterna i bandets enhet, km/h. */
+function targetsFor(unit: Unit): number[] {
+  return unit === "pace" ? [3600 / 240, 3600 / 210, 3600 / 180] : [15, 17.1, 20];
+}
+
+function shown(kmh: number, unit: Unit): string {
+  return unit === "pace" ? `${pace(kmh)}/km` : `${kmhLabel(kmh)} km/h`;
+}
 
 export function pace(kmh: number): string {
   const s = Math.round(kmhToPace(kmh));
@@ -52,30 +72,36 @@ export function TreadmillCalibrator({ mode, athlete, onClose }: { mode: Mode; at
   const [lengthText, setLengthText] = useState(mode.kind === "new" ? "" : String(mode.beltLengthCm));
   const length = Number(lengthText.replace(",", "."));
   const lengthOk = length >= 100 && length <= 1000;
-  const [points, setPoints] = useState<CalibrationPoint[]>([]);
-  const [speedText, setSpeedText] = useState("");
+  const single = mode.kind === "loaded";
+  const [unit, setUnit] = useState<Unit>("pace");
+  const [method, setMethod] = useState<"kamera" | "knack">("kamera");
+  const [topText, setTopText] = useState<string | null>(null);
+  const top = topText != null ? parseBeltSpeed(topText) : null;
+  const base = targetsFor(unit);
+  const targets = single ? [base[1]] : topText != null ? [base[0], base[1], top?.kmh ?? NaN] : base;
+  const [points, setPoints] = useState<(CalibrationPoint | null)[]>([null, null, null]);
   const [secondsText, setSecondsText] = useState(String(MIN_TEST_SECONDS));
   const seconds = Math.round(Number(secondsText.replace(",", ".")));
   const secondsOk = Number.isFinite(seconds) && seconds >= MIN_TEST_SECONDS && seconds <= 600;
-  const [measuring, setMeasuring] = useState<null | "kamera" | "knack">(null);
+  const [measuring, setMeasuring] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [treadmillId, setTreadmillId] = useState<string | null>(mode.kind === "again" ? mode.treadmillId : null);
   const [calibrationId, setCalibrationId] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const speed = parseBeltSpeed(speedText);
-  const fit = fitCalibration(points);
-  const single = mode.kind === "loaded";
-  const speeds = new Set(points.map((p) => p.setKmh.toFixed(1))).size;
+  const measured = points.filter((p): p is CalibrationPoint => p != null);
+  const fit = fitCalibration(measured);
+  const ready = lengthOk && secondsOk && (mode.kind !== "new" || name.trim() !== "");
+  const locked = measured.length > 0; // enheten byts inte mitt i en mätning
 
-  /* Sparar automatiskt: kontrollen med löpare direkt, kalibreringen så fort
-     tre farter är mätta, och sedan på nytt för varje fart som läggs till
-     eller tas bort (samma rad uppdateras). */
-  function persist(next: CalibrationPoint[]) {
-    if (!single && new Set(next.map((p) => p.setKmh.toFixed(1))).size < MIN_SPEEDS) return;
+  /* Sparar automatiskt: kontrollen med löpare direkt, kalibreringen när
+     alla tre farterna är mätta, och på nytt när en fart mäts om. */
+  function persist(next: (CalibrationPoint | null)[]) {
+    const done = next.filter((p): p is CalibrationPoint => p != null);
+    if (done.length < targets.length) return;
     start(async () => {
       if (mode.kind === "loaded") {
-        const res = await saveLoadedCheck({ calibrationId: mode.calibrationId, point: next[0] });
+        const res = await saveLoadedCheck({ calibrationId: mode.calibrationId, point: done[0] });
         if (!res.ok) return setError(res.error);
         router.refresh();
         onClose();
@@ -86,46 +112,40 @@ export function TreadmillCalibrator({ mode, athlete, onClose }: { mode: Mode; at
         calibrationId,
         newBand: treadmillId ? null : { name, beltLengthCm: length },
         beltLengthCm: length,
-        points: next,
+        points: done,
         athlete,
       });
       if (!res.ok) return setError(res.error);
       setTreadmillId(res.treadmillId);
       setCalibrationId(res.calibrationId);
-      setSaved(`Sparat med ${new Set(next.map((p) => p.setKmh.toFixed(1))).size} farter.`);
+      setSaved("Sparat.");
       router.refresh();
     });
   }
 
-  function finish(times: number[], method: "kamera" | "knack") {
+  function finish(i: number, times: number[], m: "kamera" | "knack") {
     setMeasuring(null);
     const problem = revolutionsProblem(times);
     const r = revolutionsFrom(times);
-    if (problem || !r || !speed) {
-      setError(`${problem ?? "Varven gick inte att räkna ut."} Mät den farten igen.`);
+    const setKmh = targets[i];
+    if (problem || !r) {
+      setError(`${problem ?? "Varven gick inte att räkna ut."} Mät ${shown(setKmh, unit)} igen.`);
       return;
     }
     const actual = kmhFrom(length, r.period);
-    const off = pointProblem(speed.kmh, actual);
+    const off = pointProblem(setKmh, actual);
     if (off) {
-      setError(`${off} Mät den farten igen.`);
+      setError(`${off} Mät ${shown(setKmh, unit)} igen.`);
       return;
     }
     setError(null);
-    const next = [...points, { setKmh: speed.kmh, actualKmh: actual, revs: r.revs, seconds: r.seconds, method }];
-    setPoints(next);
-    setSpeedText("");
-    persist(next);
-  }
-
-  function remove(i: number) {
-    const next = points.filter((_, j) => j !== i);
+    const next = [...points];
+    next[i] = { setKmh, actualKmh: actual, revs: r.revs, seconds: r.seconds, method: m };
     setPoints(next);
     persist(next);
   }
 
-  const canMeasure =
-    lengthOk && speed != null && secondsOk && (mode.kind !== "new" || name.trim() !== "") && (!single || points.length === 0);
+  const nextIndex = targets.findIndex((_, i) => points[i] == null);
 
   return (
     <div className="flex flex-col gap-5 rounded-[14px] border border-[var(--line)] p-4">
@@ -158,118 +178,177 @@ export function TreadmillCalibrator({ mode, athlete, onClose }: { mode: Mode; at
           </h3>
           <p className="text-sm text-[var(--ink-2)]">
             {single
-              ? "Löparen springer på bandet och någon annan mäter. En fart räcker, gärna nära tröskelfarten."
+              ? "Löparen springer på bandet och någon annan mäter. En fart räcker: 3:30/km."
               : `Bandets längd ${mode.beltLengthCm} cm.`}
           </p>
         </div>
       )}
 
       <div className="flex flex-col gap-3">
-        <h3 className="display text-lg font-semibold text-[var(--foreground)]">{mode.kind === "new" ? "2. Farterna" : "Farten"}</h3>
+        <h3 className="display text-lg font-semibold text-[var(--foreground)]">{mode.kind === "new" ? "2. Farterna" : single ? "Farten" : "Farterna"}</h3>
         {!single && (
           <p className="text-sm text-[var(--ink-2)]">
-            {mode.kind === "new" ? "Gärna på tomt band. " : ""}Mät tre farter eller fler, till exempel 5:00, 4:00 och 3:15 per km. Fler
-            farter ger en säkrare linje.
+            {mode.kind === "new" ? "På tomt band. " : ""}Tre fasta farter, 4:00, 3:30 och 3:00 per km, så att
+            kalibreringen stämmer där den behövs: tröskel, intervaller och tävlingsfart.
           </p>
         )}
 
-        {points.length > 0 && (
-          <table className="tabular w-full text-sm">
-            <thead>
-              <tr className="text-left text-xs text-[var(--ink-3)]">
-                <th className="font-normal">Bandet visar</th>
-                <th className="font-normal">Verklig fart</th>
-                <th className="font-normal">Varv</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {points.map((p, i) => (
-                <tr key={i} className="border-t border-[var(--line)]">
-                  <td className="py-1.5">{pace(p.setKmh)}/km</td>
-                  <td className="py-1.5 font-semibold text-[var(--foreground)]">{pace(p.actualKmh)}/km</td>
-                  <td className="py-1.5 text-[var(--ink-2)]">
-                    {p.revs} på {Math.round(p.seconds)} s
-                  </td>
-                  <td className="py-1.5 text-right">
-                    <button type="button" className="text-xs text-[var(--ink-2)] underline" onClick={() => remove(i)}>
-                      Ta bort
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {measuring == null && (
+          <div className="flex flex-col gap-3">
+            <Choice
+              label="Bandet visar farten i"
+              value={unit}
+              disabled={locked}
+              options={[
+                { k: "pace", l: "min/km" },
+                { k: "kmh", l: "km/h" },
+              ]}
+              onChange={(u) => setUnit(u as Unit)}
+            />
+            <Choice
+              label="Räkna varven med"
+              value={method}
+              options={[
+                { k: "kamera", l: "kameran" },
+                { k: "knack", l: "knackningar" },
+              ]}
+              onChange={(m) => setMethod(m as "kamera" | "knack")}
+            />
+            <label className="flex flex-col gap-1 text-sm">
+              Testtid per fart, sekunder
+              <input value={secondsText} onChange={(e) => setSecondsText(e.target.value)} inputMode="numeric" className={`${fieldClass} w-24`} />
+              <span className="text-xs text-[var(--ink-3)]">
+                {secondsOk ? "Testet slutar och sparas av sig självt när tiden är ute." : `Minst ${MIN_TEST_SECONDS} sekunder.`}
+              </span>
+            </label>
+            {mode.kind === "new" && (!lengthOk || !name.trim()) && (
+              <p className="text-xs text-[var(--ink-3)]">Fyll i bandets namn och längd först.</p>
+            )}
+          </div>
         )}
 
-        {measuring ? (
-          <>
-            <p className="text-sm font-semibold text-[var(--foreground)]">
-              Bandet på {speed ? `${pace(speed.kmh)}/km (${kmhLabel(speed.kmh)} km/h)` : speedText}
-            </p>
-            <BeltCounter method={measuring} seconds={seconds} onDone={finish} onCancel={() => setMeasuring(null)} />
-          </>
-        ) : (
-          (!single || points.length === 0) && (
-            <div className="flex flex-col gap-2">
-              <label className="flex flex-col gap-1 text-sm">
-                Vad bandet är inställt på
-                <input value={speedText} onChange={(e) => setSpeedText(e.target.value)} placeholder="4:00 eller 15,0" inputMode="decimal" className={`${fieldClass} w-40`} />
-                <span className="text-xs text-[var(--ink-3)]">
-                  {speed ? `${pace(speed.kmh)}/km · ${kmhLabel(speed.kmh)} km/h` : "min/km eller km/h, som bandet visar"}
-                </span>
-              </label>
-              <label className="flex flex-col gap-1 text-sm">
-                Testtid, sekunder
-                <input value={secondsText} onChange={(e) => setSecondsText(e.target.value)} inputMode="numeric" className={`${fieldClass} w-24`} />
-                <span className="text-xs text-[var(--ink-3)]">
-                  {secondsOk ? "Testet slutar och sparas av sig självt när tiden är ute." : `Minst ${MIN_TEST_SECONDS} sekunder.`}
-                </span>
-              </label>
-              {mode.kind === "new" && (!lengthOk || !name.trim()) && (
-                <p className="text-xs text-[var(--ink-3)]">Fyll i bandets namn och längd först.</p>
-              )}
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className={buttonClass} disabled={!canMeasure} style={{ opacity: canMeasure ? 1 : 0.4 }} onClick={() => setMeasuring("kamera")}>
-                  Mät med kameran
-                </button>
-                <button type="button" className={buttonClass} disabled={!canMeasure} style={{ opacity: canMeasure ? 1 : 0.4 }} onClick={() => setMeasuring("knack")}>
-                  Mät genom att knacka
-                </button>
-              </div>
-            </div>
-          )
-        )}
+        <ol className="flex flex-col">
+          {targets.map((k, i) => {
+            const p = points[i];
+            const isTop = !single && i === 2 && topText != null;
+            const valid = Number.isFinite(k) && k >= 4;
+            return (
+              <li key={i} className="flex flex-col gap-2 border-t border-[var(--line)] py-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-col">
+                    <span className="tabular font-semibold text-[var(--foreground)]">
+                      {isTop ? "Bandets högsta fart" : `Bandet på ${shown(k, unit)}`}
+                    </span>
+                    {p ? (
+                      <span className="tabular text-sm text-[var(--ink-2)]">
+                        Verklig fart {pace(p.actualKmh)}/km · {p.revs} varv på {Math.round(p.seconds)} s
+                      </span>
+                    ) : (
+                      <span className="text-sm text-[var(--ink-3)]">Inte mätt</span>
+                    )}
+                  </div>
+                  {measuring == null && (
+                    <button
+                      type="button"
+                      className={i === nextIndex ? primaryButtonClass : buttonClass}
+                      disabled={!ready || !valid}
+                      style={{ opacity: ready && valid ? 1 : 0.4 }}
+                      onClick={() => {
+                        setError(null);
+                        setMeasuring(i);
+                      }}
+                    >
+                      {p ? "Mät om" : "Mät"}
+                    </button>
+                  )}
+                </div>
+                {isTop && measuring == null && (
+                  <label className="flex flex-col gap-1 text-sm">
+                    Vad bandet visar på högsta fart
+                    <input
+                      value={topText}
+                      onChange={(e) => {
+                        setTopText(e.target.value);
+                        const next = [...points];
+                        next[2] = null;
+                        setPoints(next);
+                      }}
+                      placeholder={unit === "pace" ? "3:20" : "18,0"}
+                      inputMode="decimal"
+                      className={`${fieldClass} w-28`}
+                    />
+                  </label>
+                )}
+                {!single && i === 2 && measuring == null && !p && (
+                  <button
+                    type="button"
+                    className="self-start text-xs text-[var(--ink-2)] underline"
+                    onClick={() => setTopText(topText == null ? "" : null)}
+                  >
+                    {topText == null ? "Bandet går inte upp i 3:00/km" : "Mät 3:00/km i stället"}
+                  </button>
+                )}
+                {measuring === i && (
+                  <BeltCounter method={method} seconds={seconds} onDone={(t, m) => finish(i, t, m)} onCancel={() => setMeasuring(null)} />
+                )}
+              </li>
+            );
+          })}
+        </ol>
       </div>
 
-      {!single && !measuring && (
+      {!single && measuring == null && fit && measured.length >= 2 && (
         <div className="flex flex-col gap-2 text-sm text-[var(--ink-2)]">
-          <p className="tabular">
-            {speeds} av minst {MIN_SPEEDS} farter mätta
-            {speeds < MIN_SPEEDS ? ". Kalibreringen sparas när tre farter är mätta." : "."}
-          </p>
-          {fit && points.length >= 2 && (
-            <>
-              <p>{deviationText(fit.slope * 15 + fit.intercept, 15)}</p>
-              <CalibrationCurve calibration={{ slope: fit.slope, intercept: fit.intercept, loadedFactor: null }} points={points} />
-              {fit.maxResidualKmh != null && fit.maxResidualKmh > 0.15 && (
-                <p className="text-xs text-[var(--ink-3)]">
-                  En fart ligger {kmhLabel(fit.maxResidualKmh)} km/h från linjen. Mät den gärna igen.
-                </p>
-              )}
-            </>
+          <p>{deviationText(fit.slope * 15 + fit.intercept, 15)}</p>
+          <CalibrationCurve calibration={{ slope: fit.slope, intercept: fit.intercept, loadedFactor: null }} points={measured} />
+          {fit.maxResidualKmh != null && fit.maxResidualKmh > 0.15 && (
+            <p className="text-xs text-[var(--ink-3)]">
+              En fart ligger {kmhLabel(fit.maxResidualKmh)} km/h från linjen genom de andra. Mät den gärna om.
+            </p>
           )}
         </div>
       )}
 
       {error && <p className="text-sm text-[var(--foreground)]">{error}</p>}
       {pending && <p className="text-sm text-[var(--ink-2)]">Sparar…</p>}
-      {saved && !pending && <p className="text-sm text-[var(--foreground)]">{saved} Lägg gärna till fler farter.</p>}
-      {!measuring && (
+      {saved && !pending && <p className="text-sm text-[var(--foreground)]">{saved}</p>}
+      {measuring == null && (
         <button type="button" className={saved ? primaryButtonClass : buttonClass} onClick={onClose}>
           {saved ? "Klar" : "Avbryt"}
         </button>
       )}
+    </div>
+  );
+}
+
+function Choice({
+  label,
+  value,
+  options,
+  onChange,
+  disabled = false,
+}: {
+  label: string;
+  value: string;
+  options: { k: string; l: string }[];
+  onChange: (k: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-[var(--ink-2)]">{label}</span>
+      {options.map((o) => (
+        <button
+          key={o.k}
+          type="button"
+          aria-pressed={value === o.k}
+          disabled={disabled && value !== o.k}
+          onClick={() => onChange(o.k)}
+          className={`rounded-full border px-3 py-1 ${value === o.k ? "border-[var(--foreground)] font-semibold text-[var(--foreground)]" : "border-[var(--line)] text-[var(--ink-2)]"} disabled:opacity-40`}
+        >
+          {o.l}
+        </button>
+      ))}
     </div>
   );
 }

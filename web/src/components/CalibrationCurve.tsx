@@ -25,6 +25,8 @@ export function CalibrationCurve({ calibration, points }: { calibration: Calibra
   const curve: [number, number][] = [];
   for (let k = X_MIN; k <= X_MAX + 1e-9; k += 0.25) curve.push([k, diff(k, actualKmh(empty, k))]);
   const pts = points.map((p) => [p.setKmh, diff(p.setKmh, p.actualKmh)] as [number, number]);
+  const lo = pts.length ? Math.min(...pts.map((p) => p[0])) : X_MIN;
+  const hi = pts.length ? Math.max(...pts.map((p) => p[0])) : X_MAX;
   const ys = [...curve.map((c) => c[1]), ...pts.map((p) => p[1]), 0];
   let yMin = Math.floor(Math.min(...ys) - 1);
   let yMax = Math.ceil(Math.max(...ys) + 1);
@@ -60,20 +62,31 @@ export function CalibrationCurve({ calibration, points }: { calibration: Calibra
         <text x={x(X_MIN) + 2} y={y(0) - 4} fontSize={9} fill="currentColor">
           rätt fart
         </text>
-        <polyline
-          points={curve.map(([k, d]) => `${x(k)},${y(d)}`).join(" ")}
-          fill="none"
-          stroke="var(--foreground)"
-          strokeWidth={2}
-          strokeLinejoin="round"
-        />
+        {/* Heldragen där bandet är mätt, streckad där linjen är förlängd. */}
+        {[
+          curve.filter(([k]) => k <= lo + 1e-9),
+          curve.filter(([k]) => k >= lo - 1e-9 && k <= hi + 1e-9),
+          curve.filter(([k]) => k >= hi - 1e-9),
+        ].map((seg, i) =>
+          seg.length > 1 ? (
+            <polyline
+              key={i}
+              points={seg.map(([k, d]) => `${x(k)},${y(d)}`).join(" ")}
+              fill="none"
+              stroke="var(--foreground)"
+              strokeWidth={i === 1 ? 2 : 1.4}
+              strokeDasharray={i === 1 ? undefined : "4 3"}
+              strokeLinejoin="round"
+            />
+          ) : null,
+        )}
         {pts.map(([k, d], i) => (
           <circle key={i} cx={x(k)} cy={y(d)} r={4.5} fill="var(--foreground)" stroke="var(--surface)" strokeWidth={2} />
         ))}
       </svg>
       <figcaption className="text-xs text-[var(--ink-3)]">
         Bandets fart per km längs botten. Uppåt: så många sekunder per km långsammare går bandet än det visar. Prickarna
-        är de uppmätta farterna.
+        är de uppmätta farterna; streckat är linjen förlängd utanför dem.
       </figcaption>
     </figure>
   );

@@ -23,8 +23,10 @@ export type BandView = {
   } | null;
 };
 
-/* Farterna i omräkningstabellen, min/km: från lugnt till 1500-fart. */
-const TABLE_PACES = [330, 300, 270, 255, 240, 225, 210, 195, 180];
+/* Farterna i omräkningstabellen, min/km: där bandet är mätt (4:00–3:00)
+ * och en bit utanför. Lugnare farter än 4:30 skulle vara linjen förlängd
+ * långt utanför mätningen. */
+const TABLE_PACES = [270, 255, 240, 225, 210, 195, 180];
 
 type Open = null | { kind: "new" } | { kind: "again"; band: BandView } | { kind: "loaded"; band: BandView };
 
