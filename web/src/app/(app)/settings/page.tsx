@@ -41,11 +41,19 @@ export default async function SettingsPage({
 }) {
   const { error, athleteAdded, password, passwordError } = await searchParams;
   const supabase = await createClient();
-  const { data: connection } = await supabase
-    .from("garmin_connections")
-    .select("status, last_synced_at, last_error")
-    .maybeSingle();
   const scoped = await getScopedProfile(supabase);
+  /* Scopad till den inloggade, av samma skäl som profilfrågan nedan: RLS
+   * låter en coach läsa sina löpares Garmin-status, så ett oscopat select
+   * gav coachens rad plus en per löpare, och .maybeSingle() svarade null.
+   * Sidan visade då "Inget Garmin-konto anslutet än" för en coach vars
+   * koppling fungerade (2026-11-28). */
+  const { data: connection } = scoped
+    ? await supabase
+        .from("garmin_connections")
+        .select("status, last_synced_at, last_error")
+        .eq("user_id", scoped.userId)
+        .maybeSingle()
+    : { data: null };
   const { data: signupRequests } =
     scoped?.role === "coach"
       ? await supabase
