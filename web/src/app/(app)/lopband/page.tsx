@@ -97,8 +97,8 @@ export default async function LopbandPage({ searchParams }: { searchParams: Prom
           kontrollmätningen med löpare. Utan den gäller tabellen tomt band.
         </p>
         <p>
-          När du har valt ett band används det i dagens pass, som visar vad bandet ska ställas på, och för farten du
-          skriver i kommentaren till ett löpbandspass i Garmin.
+          Välj bandet på ett planerat pass, så visas vad bandet ska ställas på för passets fart. Bara då räknas också
+          farten du skriver i kommentaren i Garmin om till verklig fart; annars gäller dina siffror som de står.
         </p>
       </HowCalculated>
     </Page>

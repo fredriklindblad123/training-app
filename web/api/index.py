@@ -626,29 +626,23 @@ def _parse_pace_notes(description: Optional[str]) -> list[tuple[int, int, int]]:
 def _treadmill_calibration(user_id: str, day: Optional[str] = None) -> Optional[tuple[float, float, float]]:
     """(slope, intercept, faktor med löpare) för passets band, eller None.
 
-    Bandet som valts på dagens planerade pass gäller först (2026-11-29,
-    migrationen 20261129140000_planned_treadmill.sql), annars löparens eget
-    band.
+    Bara ett band som uttryckligen valts på dagens planerade pass används
+    (migrationen 20261129140000_planned_treadmill.sql). Fartkommentaren är
+    löparens egna siffror; de räknas bara om när någon sagt att passet gick
+    på ett visst mätt band.
 
-    Fartkommentaren är vad BANDET visade. Har löparen ett mätt band
-    (/lopband, web/src/lib/treadmill.ts) räknas den om till verklig fart:
-    verklig km/h = (slope * visad km/h + intercept) * faktor. Utan mätt band,
-    eller före migrationen 20261128140000_treadmills.sql, används bandets fart
-    som förut."""
+    Löparens standardband (profiles.treadmill_id) används INTE längre
+    (2026-11-29). Det lade bandets kalibrering på varje löpbandspass, också
+    på andra gym än bandet mättes på — och när standardbandet var ett
+    testband skrev det om Alices 3:35 till 3:41 utan att någon valt det."""
+    if not day:
+        return None
     try:
-        band = None
-        if day:
-            try:
-                planned = _sb_select(
-                    "planned_workouts", "treadmill_id",
-                    {"user_id": f"eq.{user_id}", "scheduled_date": f"eq.{day}", "treadmill_id": "not.is.null"},
-                )
-                band = (planned or [{}])[0].get("treadmill_id")
-            except Exception:
-                band = None  # kolumnen saknas före migrationen
-        if not band:
-            prof = _sb_select("profiles", "treadmill_id", {"id": f"eq.{user_id}"})
-            band = (prof or [{}])[0].get("treadmill_id")
+        planned = _sb_select(
+            "planned_workouts", "treadmill_id",
+            {"user_id": f"eq.{user_id}", "scheduled_date": f"eq.{day}", "treadmill_id": "not.is.null"},
+        )
+        band = (planned or [{}])[0].get("treadmill_id")
         if not band:
             return None
         cal = _sb_select(
