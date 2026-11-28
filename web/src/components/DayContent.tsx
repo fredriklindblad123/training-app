@@ -489,6 +489,7 @@ export async function DayContent({
                             targetPace={(p.target_pace_seconds_per_km as number | null) ?? null}
                             bands={dayBands}
                             chosenId={dayPlannedBands.get(p.id as string) ?? null}
+                            passText={`${p.title ?? ""} ${p.description ?? ""}`}
                           />
                         </div>
                       )}

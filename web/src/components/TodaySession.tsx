@@ -295,9 +295,16 @@ export function TodaySession({
         })}
       {/* Löpband för de pass som inte är gjorda än (2026-11-29). Utanför
           länken: en väljare inuti en länk navigerar bort vid varje tryck. */}
-      {bands.length > 0 &&
-        pairPlanDone(planned, done, (p) => p.workout_type, (d) => d.category)
-          .filter(({ plan, done: d }) => plan && !d && plan.workout_type !== "strength" && plan.workout_type !== "rest")
+      {pairPlanDone(planned, done, (p) => p.workout_type, (d) => d.category)
+          .filter(
+            ({ plan, done: d }) =>
+              plan &&
+              !d &&
+              plan.workout_type !== "strength" &&
+              plan.workout_type !== "rest" &&
+              // Utan mätta band: bara pass som nämner löpband (se BeltForPass).
+              (bands.length > 0 || /löpband|\bband\b|treadmill/i.test(`${plan.title ?? ""} ${plan.description ?? ""}`)),
+          )
           .map(({ plan }) => (
             <div key={plan!.id} className="border-t border-[var(--line)] px-4 py-3">
               <BeltForPass
@@ -305,6 +312,7 @@ export function TodaySession({
                 targetPace={plan!.target_pace_seconds_per_km ?? null}
                 bands={bands}
                 chosenId={plannedBands[plan!.id] ?? null}
+                passText={`${plan!.title ?? ""} ${plan!.description ?? ""}`}
               />
             </div>
           ))}

@@ -36,7 +36,11 @@ export function BeltForPass({
   targetPace,
   bands,
   chosenId,
+  passText = "",
 }: {
+  /** Passets titel och beskrivning: nämner de löpband och inget band är
+   * mätt än, visas vägen till Löpband i stället för ingenting. */
+  passText?: string;
   plannedId: string;
   /** Passets planerade fart, s/km. */
   targetPace: number | null;
@@ -47,7 +51,18 @@ export function BeltForPass({
   const [other, setOther] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  if (bands.length === 0) return null;
+  if (bands.length === 0) {
+    if (!/löpband|\bband\b|treadmill/i.test(passText)) return null;
+    return (
+      <p className="text-sm text-[var(--ink-2)]">
+        Passet går på löpband, men inget band är mätt än.{" "}
+        <a href="/lopband" className="underline underline-offset-2">
+          Mät bandet
+        </a>
+        , så visas vad det ska ställas på för passets fart.
+      </p>
+    );
+  }
   const band = bands.find((b) => b.id === chosen) ?? null;
   const otherSpeed = other.trim() ? parseBeltSpeed(other) : null;
 

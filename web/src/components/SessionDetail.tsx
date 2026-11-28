@@ -300,71 +300,53 @@ export function SessionDetail({
      tredjedelar av passet. */
   const groups = groupReps(all);
 
+  /* En tabell per grupp, inte staplar (2026-11-29, begärt: "de breda
+     staplarna är verkligen inte snygga"). Staplarna bar farten mot gruppens
+     snabbaste, och i ett jämnt pass blev alla 97–100 % breda — tjocka
+     likadana band som inte sa något som siffrorna inte redan sa. Den
+     snabbaste markerades dessutom med statusfärgen (B4: den betyder något
+     annat). Nu: siffrorna i rader, den snabbaste i fetstil. */
   return (
     <div className="flex flex-col gap-4">
       {groups.map((group, gi) => {
-        const paces = group.reps.map((r) => repPace(r)).filter((p): p is number => p != null);
+        // I hela sekunder, som de visas: tre rep på 3:35 har ingen snabbast,
+        // även om ett av dem var en bråkdel av en sekund fortare.
+        const paces = group.reps.map((r) => repPace(r)).filter((p): p is number => p != null).map(Math.round);
         const fastestPace = paces.length > 0 ? Math.min(...paces) : null;
-        const fastestRep = group.reps.reduce((a, b) =>
-          (a.durationSeconds ?? 0) <= (b.durationSeconds ?? 0) ? a : b,
-        );
-
+        const uniqueFastest = fastestPace != null && paces.filter((p) => p === fastestPace).length === 1;
         return (
-          <div key={gi} className="flex flex-col gap-2">
+          <div key={gi} className="flex flex-col gap-1">
             <div className="display text-[0.6875rem] font-semibold tracking-[0.09em] text-[var(--ink-3)] uppercase">
               {group.label}
             </div>
-
-            {group.reps.map((rep, ri) => {
-              const secs = rep.durationSeconds as number;
-              const pace = repPace(rep);
-              /* Stapeln bär FARTEN, inte tiden — samma regel oavsett om
-                 repetitionen är mätt i meter eller minuter. På ett tidsbaserat
-                 pass är alla tider lika långa, så en stapel per tid hade blivit
-                 fjorton likadana streck. Längst stapel = snabbast, vilket också
-                 är rätt håll intuitivt. */
-              const width =
-                pace != null && fastestPace != null
-                  ? Math.max(30, (fastestPace / pace) * 100)
-                  : 100;
-              const best =
-                group.timeBased && pace != null && fastestPace != null
-                  ? pace === fastestPace
-                  : rep === fastestRep;
-
-              return (
-                <div key={rep.splitIndex} className="flex items-center gap-2">
-                  {/* Garmin numrerar varven från noll och räknar över HELA
-                      passet, vilor inräknade. Här räknas det inom gruppen, så
-                      första repetitionen heter 1. */}
-                  <span className="tabular w-5 shrink-0 text-xs text-[var(--ink-3)]">
-                    {ri + 1}
-                  </span>
-                  {/* Stapeln ligger i ett eget spår som får resten av bredden;
-                      låg den i samma flexrad som texterna blev raden bredare än
-                      kortet och staplarna gick utanför. */}
-                  <span className="flex h-2.5 min-w-0 flex-1 overflow-hidden rounded-sm bg-[var(--surface-raised)]">
-                    <span
-                      className="h-full rounded-sm"
-                      style={{
-                        width: `${width}%`,
-                        backgroundColor: best ? "var(--status-watch)" : "var(--cat-interval)",
-                      }}
-                    />
-                  </span>
-                  <span
-                    className={`tabular w-11 shrink-0 text-right text-xs ${
-                      best ? "font-semibold text-[var(--status-watch-ink)]" : "text-[var(--ink-2)]"
-                    }`}
-                  >
-                    {group.timeBased ? formatKm(rep.distanceMeters ?? 0) : formatDuration(secs)}
-                  </span>
-                  <span className="tabular w-16 shrink-0 text-right text-xs text-[var(--ink-3)]">
-                    {pace != null ? formatPace(pace) : "—"}
-                  </span>
-                </div>
-              );
-            })}
+            <table className="tabular w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-[var(--ink-3)]">
+                  {/* Garmin numrerar över hela passet, vilor inräknade; här
+                      räknas det inom gruppen, så första repet heter 1. */}
+                  <th className="w-8 py-1 font-normal">#</th>
+                  <th className="py-1 font-normal">{group.timeBased ? "Distans" : "Tid"}</th>
+                  <th className="py-1 text-right font-normal">Fart</th>
+                </tr>
+              </thead>
+              <tbody>
+                {group.reps.map((rep, ri) => {
+                  const pace = repPace(rep);
+                  const best = uniqueFastest && pace != null && Math.round(pace) === fastestPace;
+                  return (
+                    <tr key={rep.splitIndex} className="border-t border-[var(--line)]">
+                      <td className="py-1 text-xs text-[var(--ink-3)]">{ri + 1}</td>
+                      <td className="py-1 text-[var(--ink-2)]">
+                        {group.timeBased ? formatKm(rep.distanceMeters ?? 0) : formatDuration(rep.durationSeconds as number)}
+                      </td>
+                      <td className={`py-1 text-right ${best ? "font-semibold text-[var(--foreground)]" : "text-[var(--ink-2)]"}`}>
+                        {pace != null ? formatPace(pace) : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         );
       })}
