@@ -93,7 +93,8 @@ export function LactateTestChart({
     { key: "distans" as const, label: "Låg", low: set.z2Low, high: lt1 },
     { key: "troskel" as const, label: "Medel", low: lt1, high: lt2 },
     { key: "intervall" as const, label: "Hög", low: lt2, high: set.maxHr ?? lt2 + 10 },
-  ];
+    // Ett test utan tolkade trösklar (lib/lactate-tests.ts) har inga zoner.
+  ].filter((z) => Number.isFinite(z.low) && Number.isFinite(z.high));
 
   const measured = steps.filter((s) => s.speedKmh != null);
   const stepLen = measured.length > 1 ? measured[1].offsetSeconds - measured[0].offsetSeconds : 240;
@@ -161,7 +162,7 @@ export function LactateTestChart({
           height={H}
           className="block"
           role="img"
-          aria-label={`Laktattest: puls, fart, laktat och Borg per steg. Laktatet går från ${fmt1(lacs[0])} till ${fmt1(lacs[lacs.length - 1])} mmol/l, pulsen från ${hrs[0]} till ${hrs[hrs.length - 1]}. Aerob tröskel ${lt1}, anaerob ${lt2}.`}
+          aria-label={`Laktattest: puls, fart, laktat och Borg per steg. Laktatet går från ${fmt1(lacs[0])} till ${fmt1(lacs[lacs.length - 1])} mmol/l, pulsen från ${hrs[0]} till ${hrs[hrs.length - 1]}. ${Number.isFinite(lt1) && Number.isFinite(lt2) ? `Aerob tröskel ${lt1}, anaerob ${lt2}.` : "Inga trösklar tolkade."}`}
         >
           {/* Zonerna bakom pulskurvan, samma färger som växlarna. */}
           {zones.map((z) => (

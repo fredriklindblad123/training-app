@@ -1,0 +1,318 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { buttonClass, fieldClass, primaryButtonClass, textareaClass } from "@/components/ui/controls";
+import { ANALYZERS, SURFACE_LABELS } from "@/lib/lactate-tests";
+import { parseBeltSpeed } from "@/lib/treadmill";
+import { saveLactateTest, type SampleInput } from "@/app/(app)/laktat/actions";
+
+/* Formuläret för ett nytt laktattest (2026-11-29).
+ *
+ * Byggt för att fyllas i efteråt, från anteckningar eller testprotokoll —
+ * inte vid banans kant. Bara laktatet krävs per rad; fart och puls gör
+ * värdet användbart, och tomma rader hoppas över.
+ *
+ * Farten skrivs som min/km ("4:00") eller km/h ("15,0"), samma tolkning som
+ * löpbandsmätningen. På löpband är det bandets visade fart; är bandet mätt
+ * räknas den om till verklig fart när testet sparas. */
+
+type Kind = "steg" | "pass";
+type Surface = "lopband" | "bana_ute" | "bana_inne" | "vag";
+type Row = { label: string; speed: string; hr: string; mmol: string; rpe: string };
+
+const emptyRow = (label = ""): Row => ({ label, speed: "", hr: "", mmol: "", rpe: "" });
+
+function stegRows(): Row[] {
+  return [emptyRow("Vila"), ...Array.from({ length: 6 }, (_, i) => emptyRow(`Steg ${i + 1}`))];
+}
+function passRows(): Row[] {
+  return [emptyRow("Efter rep 1"), emptyRow(""), emptyRow("")];
+}
+
+const num = (s: string): number | null => {
+  const t = s.trim().replace(",", ".");
+  if (t === "") return null;
+  const v = Number(t);
+  return Number.isFinite(v) ? v : NaN;
+};
+
+export function LactateTestForm({
+  athlete,
+  initialKind,
+  initialDate,
+  initialActivity,
+  activities,
+  treadmills,
+  defaultTreadmill,
+}: {
+  athlete: string | null;
+  initialKind: Kind;
+  initialDate: string;
+  initialActivity: string | null;
+  activities: { id: string; name: string | null; date: string }[];
+  treadmills: { id: string; name: string; calibrated: boolean }[];
+  defaultTreadmill: string | null;
+}) {
+  const router = useRouter();
+  const [kind, setKind] = useState<Kind>(initialKind);
+  const [date, setDate] = useState(initialDate);
+  const [activityId, setActivityId] = useState<string>(initialActivity ?? "");
+  const [surface, setSurface] = useState<Surface>(initialKind === "steg" ? "lopband" : "bana_ute");
+  const [incline, setIncline] = useState("0");
+  const [treadmillId, setTreadmillId] = useState(defaultTreadmill ?? "");
+  const [analyzer, setAnalyzer] = useState(ANALYZERS[0]);
+  const [stepMin, setStepMin] = useState("4");
+  const [rows, setRows] = useState<Row[]>(initialKind === "steg" ? stegRows() : passRows());
+  const [lt, setLt] = useState({ lt1Hr: "", lt1Speed: "", lt2Hr: "", lt2Speed: "" });
+  const [useAsThresholds, setUseAsThresholds] = useState(false);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+
+  const dayActs = activities.filter((a) => a.date === date);
+  const band = treadmills.find((t) => t.id === treadmillId) ?? null;
+
+  function switchKind(k: Kind) {
+    setKind(k);
+    setRows(k === "steg" ? stegRows() : passRows());
+    if (k === "steg") setSurface("lopband");
+  }
+
+  function setRow(i: number, patch: Partial<Row>) {
+    setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  }
+
+  function submit() {
+    setError(null);
+    const stepSec = Math.round((num(stepMin) ?? 4) * 60);
+    const samples: SampleInput[] = [];
+    let stepNo = 0;
+    for (const r of rows) {
+      const mmol = num(r.mmol);
+      const isRest = kind === "steg" && r.label === "Vila";
+      if (!isRest && kind === "steg" && (r.speed.trim() || r.mmol.trim())) stepNo++;
+      if (mmol == null) continue;
+      const speed = r.speed.trim() ? parseBeltSpeed(r.speed) : null;
+      if (r.speed.trim() && !speed) return setError(`Farten "${r.speed}" går inte att läsa. Skriv till exempel 4:00 eller 15,0.`);
+      const hr = num(r.hr);
+      const rpe = num(r.rpe);
+      if ([mmol, hr, rpe].some((v) => Number.isNaN(v))) return setError(`Raden "${r.label || "utan namn"}" har ett tal som inte går att läsa.`);
+      samples.push({
+        label: r.label || null,
+        offsetSeconds: kind === "steg" ? (isRest ? 0 : stepNo * stepSec) : null,
+        speedKmh: speed?.kmh ?? null,
+        heartRate: hr,
+        lactateMmol: mmol,
+        rpe,
+      });
+    }
+    const sp = (s: string) => (s.trim() ? (parseBeltSpeed(s)?.kmh ?? NaN) : null);
+    const lt1Speed = sp(lt.lt1Speed);
+    const lt2Speed = sp(lt.lt2Speed);
+    if (Number.isNaN(lt1Speed) || Number.isNaN(lt2Speed)) return setError("En tröskelfart går inte att läsa.");
+    start(async () => {
+      const res = await saveLactateTest({
+        athlete,
+        testedOn: date,
+        kind,
+        surface,
+        inclinePct: surface === "lopband" ? num(incline) : null,
+        treadmillId: surface === "lopband" && treadmillId ? treadmillId : null,
+        analyzer,
+        activityId: activityId || null,
+        lt1Hr: kind === "steg" ? num(lt.lt1Hr) : null,
+        lt1SpeedKmh: kind === "steg" ? lt1Speed : null,
+        lt2Hr: kind === "steg" ? num(lt.lt2Hr) : null,
+        lt2SpeedKmh: kind === "steg" ? lt2Speed : null,
+        note,
+        useAsThresholds: kind === "steg" && useAsThresholds,
+        samples,
+      });
+      if (!res.ok) return setError(res.error);
+      router.push(athlete ? `/laktat?athlete=${athlete}` : "/laktat");
+      router.refresh();
+    });
+  }
+
+  const pill = (on: boolean) =>
+    `rounded-full border px-3 py-1 text-sm ${on ? "border-[var(--foreground)] font-semibold text-[var(--foreground)]" : "border-[var(--line)] text-[var(--ink-2)]"}`;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Typ av test">
+        {(["steg", "pass"] as const).map((k) => (
+          <button key={k} type="button" aria-pressed={kind === k} className={pill(kind === k)} onClick={() => switchKind(k)}>
+            {k === "steg" ? "Stegtest" : "Under ett pass"}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <label className="flex flex-col gap-1 text-sm">
+          Datum
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={fieldClass} />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Mätare
+          <select value={analyzer} onChange={(e) => setAnalyzer(e.target.value)} className={fieldClass}>
+            {ANALYZERS.map((a) => (
+              <option key={a}>{a}</option>
+            ))}
+          </select>
+        </label>
+        <label className="col-span-2 flex flex-col gap-1 text-sm">
+          Passet
+          <select value={activityId} onChange={(e) => setActivityId(e.target.value)} className={fieldClass}>
+            <option value="">{dayActs.length ? "Inte kopplat till ett pass" : "Inget pass från klockan den dagen"}</option>
+            {dayActs.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name ?? "Pass"}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <span className="text-sm">Underlag</span>
+        <div className="flex flex-wrap gap-2">
+          {(Object.keys(SURFACE_LABELS) as Surface[]).map((s) => (
+            <button key={s} type="button" aria-pressed={surface === s} className={pill(surface === s)} onClick={() => setSurface(s)}>
+              {SURFACE_LABELS[s]}
+            </button>
+          ))}
+        </div>
+        {surface === "lopband" && (
+          <div className="grid grid-cols-2 gap-3">
+            <label className="flex flex-col gap-1 text-sm">
+              Lutning, %
+              <input value={incline} onChange={(e) => setIncline(e.target.value)} inputMode="decimal" className={fieldClass} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              Bandet
+              <select value={treadmillId} onChange={(e) => setTreadmillId(e.target.value)} className={fieldClass}>
+                <option value="">Inte mätt</option>
+                {treadmills.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                    {t.calibrated ? "" : " (inte mätt)"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="col-span-2 text-xs text-[var(--ink-3)]">
+              {band?.calibrated
+                ? `Skriv farten som bandet visar. Den räknas om till verklig fart med mätningen av ${band.name}.`
+                : "Skriv farten som bandet visar. Utan ett mätt band sparas den som den är."}
+            </p>
+          </div>
+        )}
+      </div>
+
+      {kind === "steg" && (
+        <label className="flex flex-col gap-1 text-sm">
+          Minuter per steg
+          <input value={stepMin} onChange={(e) => setStepMin(e.target.value)} inputMode="decimal" className={`${fieldClass} w-20`} />
+        </label>
+      )}
+
+      <div className="flex flex-col gap-2">
+        <span className="text-sm">{kind === "steg" ? "Stegen" : "Sticken"}</span>
+        <div className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.7fr)] gap-1.5 text-xs text-[var(--ink-3)]">
+          <span>{kind === "steg" ? "Steg" : "När"}</span>
+          <span>Fart</span>
+          <span>Puls</span>
+          <span>Laktat</span>
+          <span>Borg</span>
+        </div>
+        {rows.map((r, i) => (
+          <div
+            key={i}
+            className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.7fr)] gap-1.5"
+          >
+            <input
+              value={r.label}
+              onChange={(e) => setRow(i, { label: e.target.value })}
+              placeholder={kind === "pass" ? "Efter rep 2" : ""}
+              aria-label="Steg eller när"
+              className={fieldClass}
+            />
+            <input
+              value={r.speed}
+              onChange={(e) => setRow(i, { speed: e.target.value })}
+              placeholder={r.label === "Vila" ? "–" : i === (kind === "steg" ? 1 : 0) ? "4:00" : ""}
+              disabled={kind === "steg" && r.label === "Vila"}
+              inputMode="decimal"
+              aria-label="Fart"
+              className={fieldClass}
+            />
+            <input value={r.hr} onChange={(e) => setRow(i, { hr: e.target.value })} inputMode="numeric" aria-label="Puls" className={fieldClass} />
+            <input value={r.mmol} onChange={(e) => setRow(i, { mmol: e.target.value })} inputMode="decimal" placeholder="mmol" aria-label="Laktat, mmol/l" className={fieldClass} />
+            <input value={r.rpe} onChange={(e) => setRow(i, { rpe: e.target.value })} inputMode="numeric" aria-label="Borg 6–20" className={fieldClass} />
+          </div>
+        ))}
+        <button
+          type="button"
+          className="self-start text-sm text-[var(--ink-2)] underline"
+          onClick={() =>
+            setRows([...rows, emptyRow(kind === "steg" ? `Steg ${rows.filter((r) => r.label !== "Vila").length + 1}` : "")])
+          }
+        >
+          {kind === "steg" ? "Ett steg till" : "Ett stick till"}
+        </button>
+        <p className="text-xs text-[var(--ink-3)]">
+          Fart som min/km (4:00) eller km/h (15,0). Laktat i mmol/l. Borg (6–20) är frivillig. Rader utan laktat hoppas över.
+        </p>
+      </div>
+
+      {kind === "steg" && (
+        <div className="flex flex-col gap-2">
+          <span className="text-sm">Trösklarna, om testet är tolkat</span>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="flex flex-col gap-1 text-sm">
+              LT1, puls
+              <input value={lt.lt1Hr} onChange={(e) => setLt({ ...lt, lt1Hr: e.target.value })} inputMode="numeric" className={fieldClass} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              LT1, fart
+              <input value={lt.lt1Speed} onChange={(e) => setLt({ ...lt, lt1Speed: e.target.value })} placeholder="4:45" className={fieldClass} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              LT2, puls
+              <input value={lt.lt2Hr} onChange={(e) => setLt({ ...lt, lt2Hr: e.target.value })} inputMode="numeric" className={fieldClass} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              LT2, fart
+              <input value={lt.lt2Speed} onChange={(e) => setLt({ ...lt, lt2Speed: e.target.value })} placeholder="4:05" className={fieldClass} />
+            </label>
+          </div>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" checked={useAsThresholds} onChange={(e) => setUseAsThresholds(e.target.checked)} className="mt-1" />
+            <span>
+              Använd som löparens trösklar
+              <span className="block text-xs text-[var(--ink-3)]">
+                Pulsen för LT1 och LT2 ersätter de sparade, och plan mot utfall och Form räknar mot dem.
+              </span>
+            </span>
+          </label>
+        </div>
+      )}
+
+      <label className="flex flex-col gap-1 text-sm">
+        Anteckning
+        <textarea value={note} onChange={(e) => setNote(e.target.value)} className={textareaClass} placeholder="Väder, hur det kändes, avbrutet steg …" />
+      </label>
+
+      {error && <p className="text-sm text-[var(--foreground)]">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={primaryButtonClass} disabled={pending} onClick={submit}>
+          {pending ? "Sparar…" : "Spara testet"}
+        </button>
+        <button type="button" className={buttonClass} onClick={() => router.back()}>
+          Avbryt
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -36,7 +36,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 
 type Tab = { href: string; label: string; icon: string };
 
-/* Löparens fem vyer (2026-11-21, A3): Alice är den som använder appen mest,
+/* Löparens vyer (fem, sex med Laktat sedan 2026-11-29) (2026-11-21, A3): Alice är den som använder appen mest,
  * och hennes rad ska bara innehålla det hon själv läser. "Lopp" i stället
  * för "Resultat": sidan visar nu nästa lopp och personbästa överst, inte
  * bara en resultatlista. "Blocket" i stället för "Analys": sidan börjar med
@@ -45,6 +45,8 @@ const LOGG: Tab[] = [
   { href: "/dashboard", label: "Idag", icon: "M4 13h5v7H4zM10 4h4v16h-4zM15 9h5v11h-5z" },
   { href: "/calendar", label: "Kalender", icon: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" },
   { href: "/trender", label: "Form", icon: "M4 17l5-6 4 4 7-8" },
+  /* Laktat (2026-11-29, begärt): testerna utbrutna ur Form. */
+  { href: "/laktat", label: "Laktat", icon: "M12 3c3 4.5 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 3-6.5 6-11z" },
   { href: "/tavlingsresultat", label: "Lopp", icon: "M7 4v16M7 4h10l-2.5 3.5L17 11H7" },
   { href: "/analys", label: "Blocket", icon: "M4 20h16M7 16v-5M12 16V7M17 16v-8" },
 ];

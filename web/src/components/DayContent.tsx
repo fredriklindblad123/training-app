@@ -9,7 +9,8 @@ import { fetchRepStats, planGap } from "@/lib/plan-gap";
 import { PlanGapTable } from "@/components/PlanGapTable";
 import { dateKey, type DayStatus } from "@/lib/calendar-utils";
 import { DiaryMarkers } from "@/components/DiaryMarkers";
-import { LactateLog, type LactateReading } from "@/components/LactateLog";
+import Link from "next/link";
+import { loadLactateTests } from "@/lib/lactate-tests";
 import type { ActivityCategory } from "@/lib/categories";
 import {
   saveManualActivity,
@@ -23,8 +24,6 @@ import {
   addPlannedRepGroup,
   updatePlannedRepGroup,
   deletePlannedRepGroup,
-  addLactateReading,
-  deleteLactateReading,
 } from "@/app/(app)/calendar/[year]/[month]/[day]/actions";
 import {
   formatDuration,
@@ -205,17 +204,10 @@ export async function DayContent({
     .maybeSingle();
   const dayPhase = (dayBlockRow?.phase as PhaseType | undefined) ?? null;
 
-  /* Dagens laktatmätningar. Tabellen och dess actions har funnits sedan
-     juli utan gränssnitt; formuläret är nytt 2026-09-26. Hämtas på dagen,
-     inte per pass, eftersom ett tröskeltest kan ha stick både under och
-     efter passet och alla hör till samma tillfälle. */
-  const { data: lactateRows } = await supabase
-    .from("lactate_readings")
-    .select("id, lactate_mmol, pace_seconds_per_km, heart_rate, context, note, measured_at, activity_id")
-    .eq("user_id", scopedUserId)
-    .gte("measured_at", dateStr)
-    .lt("measured_at", nextDateStr)
-    .order("measured_at");
+  /* Dagens laktattester (lib/lactate-tests.ts). Inmatningen sker på
+     Laktat-sidan sedan 2026-11-29; här visas det som finns och länken dit,
+     med dagen och passet förvalda. */
+  const dayLactate = ((await loadLactateTests(supabase, scopedUserId)) ?? []).filter((t) => t.testedOn === dateStr);
 
   const manualActivities = (activities ?? []).filter((a) => a.source === "manual");
   const hasOutcome = garminActivities.length > 0 || manualActivities.length > 0;
@@ -810,14 +802,23 @@ export async function DayContent({
           </div>
           <div className="flex flex-col gap-2">
             <span className={eyebrow}>Laktat</span>
-        <LactateLog
-          readings={(lactateRows ?? []) as LactateReading[]}
-          activityId={daySessions[0]?.dominantActivity?.id ?? null}
-          entryDate={dateStr}
-          athleteId={scopedUserId}
-          addAction={addLactateReading}
-          deleteAction={deleteLactateReading}
-        />
+        {dayLactate.map((t) => (
+          <p key={t.id} className="tabular text-sm text-[var(--ink-2)]">
+            {t.kind === "steg" ? "Stegtest" : "Laktat"}:{" "}
+            {t.samples.map((x) => x.lactateMmol.toLocaleString("sv-SE", { minimumFractionDigits: 1 })).join(" · ")} mmol/l
+          </p>
+        ))}
+        <Link
+          href={`/laktat/ny?typ=pass&datum=${dateStr}${daySessions[0]?.dominantActivity?.id ? `&aktivitet=${daySessions[0].dominantActivity.id}` : ""}&athlete=${scopedUserId}`}
+          className="self-start text-sm text-[var(--ink-2)] underline underline-offset-2"
+        >
+          Lägg in laktat från passet
+        </Link>
+        {dayLactate.length > 0 && (
+          <Link href={`/laktat?athlete=${scopedUserId}`} className="self-start text-sm text-[var(--ink-2)] underline underline-offset-2">
+            Alla laktattester
+          </Link>
+        )}
           </div>
           <div className="flex flex-col gap-2">
             <span className={eyebrow}>Skriv i dagboken</span>

@@ -55,13 +55,14 @@ const ATHLETE_PAGES = [
   { l: "Idag", h: "/dashboard" },
   { l: "Kalender", h: "/calendar" },
   { l: "Form", h: "/trender" },
+  { l: "Laktat", h: "/laktat" },
   { l: "Lopp", h: "/tavlingsresultat" },
   { l: "Blocket", h: "/analys" },
 ];
 
 function athleteNav(athlete: { id: string; fullName: string | null }) {
   return (
-    <nav aria-label={`${athlete.fullName ?? "Löparen"}s sidor`} className="grid grid-cols-5 gap-1.5">
+    <nav aria-label={`${athlete.fullName ?? "Löparen"}s sidor`} className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
       {ATHLETE_PAGES.map((x) => (
         <Link
           key={x.h}

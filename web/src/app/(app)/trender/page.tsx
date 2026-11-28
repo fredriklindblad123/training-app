@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/ui/Page";
 import { Eyebrow, HowCalculated } from "@/components/ui/Explain";
 import { fetchSameSessions } from "@/lib/same-session";
 import { SameSessionTable } from "@/components/SameSessionTable";
-import { formatDateShort, formatNumber, formatPace } from "@/lib/format";
+import { formatDateShort, formatNumber } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { getScopedProfile, resolveScopedUserId } from "@/lib/auth-scope";
 import { buildInsights, insightsForPhase } from "@/lib/insights";
@@ -13,7 +13,6 @@ import { IntensityChart, type IntensityWeek } from "@/components/charts/Intensit
 import { correctedLapDistance, namedRepDistances } from "@/lib/workout-name";
 import {
   labSourceName,
-  loadLactateTestSteps,
   loadLatestLabZoneSet,
   sumZoneSources,
 } from "@/lib/zone-sources";
@@ -44,9 +43,6 @@ import { ReportLinks, type AthleteReport } from "@/components/ReportLinks";
 /** Rapporter publicerade före detta datum har raderade sidor, se frågan. */
 const REPORTS_FROM = "2026-10-05";
 import { LactateCurve } from "@/components/LactateCurve";
-import { LactateTestSection } from "@/components/LactateTestSection";
-import { LactateHistory } from "@/components/LactateHistory";
-import type { LactateReading } from "@/components/LactateLog";
 import { computeVo2maxTrend, vo2maxVerdict } from "@/lib/vo2max";
 import { CollapsibleSection } from "@/components/ui/CollapsibleSection";
 import {
@@ -283,16 +279,6 @@ export default async function TrendsPage({
 
   const profileRow = profileResult.error ? null : profileResult.data;
 
-  /* Laktatmätningarna. Hela historiken, inte periodens: de tas sällan — ett
-     par gånger per säsong — och att dölja ett test för att det ligger utanför
-     det valda fönstret vore att dölja det enda riktiga tröskelvärdet som
-     finns. Begäran 2026-09-26. */
-  const { data: lactateRows } = await supabase
-    .from("lactate_readings")
-    .select("id, lactate_mmol, pace_seconds_per_km, heart_rate, context, note, measured_at")
-    .eq("user_id", scopedUserId)
-    .order("measured_at", { ascending: false });
-  const lactateReadings = (lactateRows ?? []) as LactateReading[];
   const thresholdProfile: ThresholdProfile = profileRow
     ? {
         thresholdHrLow: profileRow.threshold_hr_low ?? null,
@@ -423,7 +409,6 @@ export default async function TrendsPage({
   // Samma veckor mot uppmätta zoner (lib/zone-sources.ts). Har löparen en
   // uppmätt zonuppsättning ersätter de klockans zoner helt.
   const labZoneSet = await loadLatestLabZoneSet(supabase, scopedUserId);
-  const labTestSteps = labZoneSet ? await loadLactateTestSteps(supabase, labZoneSet.id) : [];
   const zoneSourceTotals = sumZoneSources(sessions);
   const labIntensityWeeks: IntensityWeek[] | null =
     labZoneSet && zoneSourceTotals.lab
@@ -893,22 +878,6 @@ export default async function TrendsPage({
 
         <LactateCurve lt1={gears?.lt1 ?? null} lt2={gears?.lt2 ?? null} />
 
-        {/* Kurvan ovanför är principen; det här är de egna mätningarna.
-            Tröskelvärdena i profilen är självskattade tills ett riktigt test
-            finns, och det här är ytan där de kan bli mätta i stället.
-            Begäran 2026-09-26. */}
-        <CollapsibleSection
-          title="Dina laktatvärden"
-          headline={
-            <span className="text-sm text-[var(--ink-2)]">
-              {lactateReadings.length > 0
-                ? `${lactateReadings.length} loggade stick`
-                : "Inga loggade än"}
-            </span>
-          }
-        >
-          <LactateHistory readings={lactateReadings} lt2Hr={profileRow?.lt2_hr ?? null} />
-        </CollapsibleSection>
 
         {gears && <TrainingGears data={gears} />}
 
@@ -1034,37 +1003,23 @@ export default async function TrendsPage({
         </CollapsibleSection>
       )}
 
-      {/* Det senaste laktattestet, ritat som i testrapporten. Hela testet,
-          oavsett vald period — samma skäl som laktatstickens historik:
-          ett test tas ett par gånger per säsong. Begäran 2026-09-29. */}
-      {/* Laktattestet som två rutor (ny UX); kurvan och alla stick ligger
-          kvar i kortet under. */}
-      {labZoneSet && (labZoneSet.lt1Hr != null || labZoneSet.lt2Hr != null) && (
-        <section className="flex flex-col gap-2.5">
-          <Eyebrow>Laktattest · {formatDateShort(labZoneSet.validFrom)} {labZoneSet.validFrom.slice(0, 4)}</Eyebrow>
-          <div className="grid grid-cols-2 gap-2.5">
-            {[
-              { l: "Aerob tröskel", hr: labZoneSet.lt1Hr, kmh: labZoneSet.lt1SpeedKmh },
-              { l: "Anaerob tröskel", hr: labZoneSet.lt2Hr, kmh: labZoneSet.lt2SpeedKmh },
-            ].map((t) => (
-              <div key={t.l} className="rounded-[14px] border border-[var(--line)] p-3.5">
-                <div className="display text-xs font-semibold tracking-[0.06em] text-[var(--ink-3)] uppercase">{t.l}</div>
-                <div className="display tabular text-[1.625rem] font-bold text-[var(--foreground)]">
-                  {t.hr ?? "–"} <span className="text-sm font-medium text-[var(--ink-2)]">slag/min</span>
-                </div>
-                {t.kmh != null && (
-                  <div className="text-[0.8125rem] text-[var(--ink-3)]">
-                    {formatPace(3600 / t.kmh).replace(" /km", "/km")} · {formatNumber(t.kmh, 1)} km/h
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-      {labZoneSet && labTestSteps.length > 1 && (
-        <LactateTestSection set={labZoneSet} steps={labTestSteps} />
-      )}
+      {/* Laktattesterna har en egen sida sedan 2026-11-29 (begärt): stegtest
+          och laktat under pass, med formulär för nya tester. Här bara
+          trösklarna i en rad och vägen dit. */}
+      <Link
+        href={`/laktat${scoped.role === "coach" ? `?athlete=${scopedUserId}` : ""}`}
+        className="flex items-center justify-between gap-3 rounded-[14px] border border-[var(--line)] p-3.5 hover:bg-[var(--surface-raised)]"
+      >
+        <span className="flex flex-col">
+          <span className="display text-xs font-semibold tracking-[0.06em] text-[var(--ink-3)] uppercase">Laktat</span>
+          <span className="text-sm text-[var(--foreground)]">
+            {labZoneSet && labZoneSet.lt1Hr != null && labZoneSet.lt2Hr != null
+              ? `Trösklar vid puls ${labZoneSet.lt1Hr} och ${labZoneSet.lt2Hr}, testat ${formatDateShort(labZoneSet.validFrom)}.`
+              : "Stegtester och laktat under pass."}
+          </span>
+        </span>
+        <span aria-hidden className="text-[var(--ink-3)]">›</span>
+      </Link>
 
       {/* Kontinuitet och syreupptag som två rutor (ny UX). */}
       <section className="flex flex-col gap-2.5">

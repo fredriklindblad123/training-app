@@ -1,0 +1,141 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase/server";
+import { getScopedProfile, resolveScopedUserId } from "@/lib/auth-scope";
+import { actualKmh } from "@/lib/treadmill";
+
+export type SampleInput = {
+  label: string | null;
+  offsetSeconds: number | null;
+  /** Farten som angavs: bandets visade fart på ett löpband, annars verklig. */
+  speedKmh: number | null;
+  heartRate: number | null;
+  lactateMmol: number;
+  rpe: number | null;
+};
+
+export type LactateTestInput = {
+  athlete: string | null;
+  testedOn: string;
+  kind: "steg" | "pass";
+  surface: "lopband" | "bana_ute" | "bana_inne" | "vag";
+  inclinePct: number | null;
+  treadmillId: string | null;
+  analyzer: string;
+  activityId: string | null;
+  lt1Hr: number | null;
+  lt1SpeedKmh: number | null;
+  lt2Hr: number | null;
+  lt2SpeedKmh: number | null;
+  note: string | null;
+  /** Stegtest: gör testets trösklar till löparens (profiles.lt1_hr/lt2_hr). */
+  useAsThresholds: boolean;
+  samples: SampleInput[];
+};
+
+const okNum = (v: number | null, lo: number, hi: number) => v == null || (Number.isFinite(v) && v >= lo && v <= hi);
+
+export async function saveLactateTest(input: LactateTestInput): Promise<{ ok: true } | { ok: false; error: string }> {
+  const supabase = await createClient();
+  const scoped = await getScopedProfile(supabase);
+  if (!scoped) return { ok: false, error: "Inte inloggad." };
+  const userId = resolveScopedUserId(scoped, input.athlete ?? undefined);
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.testedOn)) return { ok: false, error: "Ange datum." };
+  const samples = input.samples.filter((s) => Number.isFinite(s.lactateMmol));
+  if (samples.length === 0) return { ok: false, error: "Fyll i minst ett laktatvärde." };
+  for (const s of samples) {
+    if (!okNum(s.lactateMmol, 0, 39.9)) return { ok: false, error: `Laktatvärdet ${s.lactateMmol} ser inte rätt ut.` };
+    if (!okNum(s.heartRate, 40, 240)) return { ok: false, error: `Pulsen ${s.heartRate} ser inte rätt ut.` };
+    if (!okNum(s.speedKmh, 4, 35)) return { ok: false, error: "En fart ser inte rätt ut." };
+    if (!okNum(s.rpe, 6, 20)) return { ok: false, error: "Borg ska vara mellan 6 och 20." };
+  }
+  if (input.lt1Hr != null && input.lt2Hr != null && input.lt1Hr >= input.lt2Hr) {
+    return { ok: false, error: "Aerob tröskel ska ligga under anaerob." };
+  }
+
+  // Löpband med mätt band: farten räknas om till verklig fart.
+  let calibration: { slope: number; intercept: number; loadedFactor: number | null } | null = null;
+  if (input.surface === "lopband" && input.treadmillId) {
+    const { data: cal } = await supabase
+      .from("treadmill_calibrations")
+      .select("slope, intercept, loaded_factor")
+      .eq("treadmill_id", input.treadmillId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (cal) {
+      calibration = {
+        slope: Number(cal.slope),
+        intercept: Number(cal.intercept),
+        loadedFactor: cal.loaded_factor != null ? Number(cal.loaded_factor) : null,
+      };
+    }
+  }
+  const real = (k: number | null) => (k == null ? null : calibration ? actualKmh(calibration, k) : k);
+
+  const { data: test, error } = await supabase
+    .from("lactate_tests")
+    .insert({
+      user_id: userId,
+      tested_on: input.testedOn,
+      kind: input.kind,
+      surface: input.surface,
+      incline_pct: input.surface === "lopband" ? input.inclinePct : null,
+      treadmill_id: input.surface === "lopband" ? input.treadmillId : null,
+      analyzer: input.analyzer,
+      activity_id: input.activityId,
+      lt1_hr: input.lt1Hr,
+      lt1_speed_kmh: real(input.lt1SpeedKmh),
+      lt2_hr: input.lt2Hr,
+      lt2_speed_kmh: real(input.lt2SpeedKmh),
+      note: input.note?.trim() || null,
+    })
+    .select("id")
+    .single();
+  if (error || !test) return { ok: false, error: "Kunde inte spara testet." };
+
+  const { error: sErr } = await supabase.from("lactate_samples").insert(
+    samples.map((s, i) => ({
+      test_id: test.id,
+      user_id: userId,
+      seq: i,
+      label: s.label?.trim() || null,
+      offset_seconds: s.offsetSeconds,
+      speed_kmh: real(s.speedKmh),
+      belt_speed_kmh: calibration ? s.speedKmh : null,
+      heart_rate: s.heartRate,
+      lactate_mmol: s.lactateMmol,
+      rpe: s.rpe,
+    })),
+  );
+  if (sErr) {
+    await supabase.from("lactate_tests").delete().eq("id", test.id);
+    return { ok: false, error: "Kunde inte spara mätvärdena." };
+  }
+
+  if (input.kind === "steg" && input.useAsThresholds && (input.lt1Hr != null || input.lt2Hr != null)) {
+    await supabase
+      .from("profiles")
+      .update({
+        ...(input.lt1Hr != null ? { lt1_hr: input.lt1Hr } : {}),
+        ...(input.lt2Hr != null
+          ? { lt2_hr: input.lt2Hr, lt2_source: "test_lactate", lt2_measured_on: input.testedOn }
+          : {}),
+      })
+      .eq("id", userId);
+  }
+
+  revalidatePath("/laktat");
+  revalidatePath("/trender");
+  return { ok: true };
+}
+
+export async function deleteLactateTest(formData: FormData) {
+  const supabase = await createClient();
+  const id = formData.get("test_id") as string;
+  if (!id) return;
+  await supabase.from("lactate_tests").delete().eq("id", id);
+  revalidatePath("/laktat");
+}
