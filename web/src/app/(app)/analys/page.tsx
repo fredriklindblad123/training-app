@@ -25,7 +25,6 @@ import { WORKOUT_LABELS, type WorkoutType } from "@/lib/planning";
 import { CATEGORY_LABELS, categoryColorVar, type ActivityCategory } from "@/lib/categories";
 import {
   blockLength,
-  cumulative,
   dailyValues,
   dayIndex,
   findComparisonBlock,
@@ -50,8 +49,8 @@ const TYPE_OPTIONS: ActivityCategory[] = [
   "cross_training",
   "strength",
 ];
-import { CumulativeLineChart, GroupedBarChart, type DayMark, type MarkRow } from "@/components/charts/AnalysisCharts";
-import { WeekTypeTable } from "@/components/charts/WeekTypeTable";
+import { type DayMark, type MarkRow } from "@/components/charts/AnalysisCharts";
+import { BlockChart } from "@/components/charts/BlockChart";
 import { strengthDatesFromDiary, type DiaryLogRow } from "@/lib/diary-strength";
 import { fetchEasyParts } from "@/lib/quality-split";
 import {
@@ -507,6 +506,7 @@ export default async function AnalysPage({
         label: CATEGORY_LABELS[t],
         color: categoryColorVar(t) ?? "var(--ink-3)",
         values: weeklySums(daily.slice(0, days)),
+        daily: daily.slice(0, days),
       };
     });
   // Per passtyp för båda blocken och planen — till staplarna (flera typer)
@@ -518,16 +518,9 @@ export default async function AnalysPage({
         label: CATEGORY_LABELS[t],
         color: categoryColorVar(t) ?? "var(--ink-3)",
         values: weeklySums(planDailyFor((x) => planCategory(x) === t)),
+        daily: planDailyFor((x) => planCategory(x) === t),
       }))
     : null;
-  const stackNow = typesShown.length > 1 ? typesNow : null;
-  const stackBefore = typesShown.length > 1 ? typesBefore : null;
-  // Passtyper utan ett enda värde i något av blocken tas bort ur båda.
-  const usedTypes = new Set(
-    [...(stackNow ?? []), ...(stackBefore ?? [])].filter((seg) => seg.values.some((v) => v > 0)).map((seg) => seg.label),
-  );
-  const weeklyByType = stackNow ? stackNow.filter((seg) => usedTypes.has(seg.label)) : null;
-  const weeklyByTypeBefore = stackBefore ? stackBefore.filter((seg) => usedTypes.has(seg.label)) : null;
 
   // Alla länkar på sidan behåller övriga val.
   const href = (o: {
@@ -1038,87 +1031,42 @@ export default async function AnalysPage({
           </p>
         </div>
 
-        {vy === "vecka" ? (
-          <GroupedBarChart
-            groups={Array.from({ length: weeks }, (_, w) => `v${w + 1}`)}
-            groupLabels={Array.from({ length: weeks }, (_, w) => weekLabel(w))}
-            defaultIndex={Math.floor((daysSoFar - 1) / 7)}
-            markRows={markRows}
-            unit={unit}
-            noTypeTable
-            ariaLabel={`${GRAF_LABELS[graf]} per blockvecka`}
-            series={[
-              ...(dailyBefore
-                ? [
-                    {
-                      label: cmpName,
-                      short: markRows[1]?.label,
-                      values: weeklySums(dailyBefore),
-                      color: LAST_YEAR,
-                      style: "outline" as const,
-                      ...(weeklyByTypeBefore && weeklyByTypeBefore.length > 1 ? { stack: weeklyByTypeBefore } : {}),
-                    },
-                  ]
-                : []),
-              ...(showPlanSeries
-                ? [{ label: "Planen", short: "plan", values: weeklySums(planDaily), color: "var(--ink-2)", style: "outline" as const }]
-                : []),
-              {
-                label: nowName,
-                short: markRows[0].label,
-                values: Array.from({ length: weeks }, (_, w) => {
-                  const ws = weeklySums(dailyNow);
-                  return w < ws.length ? ws[w] : null;
-                }),
-                color: THIS_YEAR,
-                style: "fill" as const,
-                ...(weeklyByType && weeklyByType.length > 1 ? { stack: weeklyByType } : {}),
-              },
-            ]}
-          />
-        ) : (
-          <CumulativeLineChart
-            days={length}
-            unit={unit}
-            ariaLabel={`${GRAF_LABELS[graf]} ackumulerat i ${block.name}`}
-            defaultIndex={daysSoFar - 1}
-            dayLabels={dayLabels}
-            markRows={markRows}
-            series={[
-              ...(dailyBefore ? [{ label: cmpName, values: cumulative(dailyBefore), color: LAST_YEAR, dashed: true }] : []),
-              ...(showPlanSeries ? [{ label: "Planen", values: cumulative(planDaily), color: "var(--ink-2)", dashed: true }] : []),
-              { label: nowName, values: cumulative(dailyNow), color: THIS_YEAR },
-            ]}
-          />
-        )}
-
-        {/* Vecka för vecka per passtyp (2026-11-30, begärt): ersätter
-            tabellen för en vald vecka under staplarna. */}
-        <WeekTypeTable
-          weeks={Array.from({ length: weeks }, (_, w) => `v${w + 1}`)}
+        {/* Graf och veckotabell med ett gemensamt passtypsfilter ovanför
+            (BlockChart, 2026-11-30). */}
+        <BlockChart
+          vy={vy}
+          unit={unit}
+          digits={graf === "distans" ? 1 : 0}
+          days={length}
+          weeks={weeks}
+          groupLabels={Array.from({ length: weeks }, (_, w) => weekLabel(w))}
           weekRanges={Array.from({ length: weeks }, (_, w) => {
             const st = shiftKey(block.start_date, w * 7);
             const en = shiftKey(block.start_date, Math.min(w * 7 + 6, length - 1));
             return `${short(st)}–${short(en)}`;
           })}
-          unit={unit}
-          digits={graf === "distans" ? 1 : 0}
+          dayLabels={dayLabels}
+          defaultWeek={Math.floor((daysSoFar - 1) / 7)}
+          defaultDay={daysSoFar - 1}
           currentWeek={ongoing ? Math.floor((daysSoFar - 1) / 7) : null}
+          markRows={markRows}
+          ariaLabel={`${GRAF_LABELS[graf]} i ${block.name}`}
+          nowColor={THIS_YEAR}
+          cmpColor={LAST_YEAR}
+          types={typesNow.map((t) => ({ label: t.label, color: t.color }))}
           series={[
             {
               key: "now",
               label: nowName,
-              total: Array.from({ length: weeks }, (_, w) => {
-                const ws = weeklySums(dailyNow);
-                return w < ws.length ? ws[w] : null;
-              }),
-              byType: typesNow,
+              short: markRows[0].label,
+              daily: dailyNow,
+              byType: Object.fromEntries(typesNow.map((t) => [t.label, t.daily])),
             },
             ...(showPlanSeries && typesPlan
-              ? [{ key: "plan" as const, label: "Planen", total: weeklySums(planDaily), byType: typesPlan }]
+              ? [{ key: "plan" as const, label: "Planen", short: "plan", daily: planDaily, byType: Object.fromEntries(typesPlan.map((t) => [t.label, t.daily])) }]
               : []),
             ...(dailyBefore && typesBefore
-              ? [{ key: "cmp" as const, label: cmpName, total: weeklySums(dailyBefore), byType: typesBefore }]
+              ? [{ key: "cmp" as const, label: cmpName, short: markRows[1]?.label, daily: dailyBefore, byType: Object.fromEntries(typesBefore.map((t) => [t.label, t.daily])) }]
               : []),
           ]}
         />
