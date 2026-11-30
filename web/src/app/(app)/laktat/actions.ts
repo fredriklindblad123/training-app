@@ -139,3 +139,74 @@ export async function deleteLactateTest(formData: FormData) {
   await supabase.from("lactate_tests").delete().eq("id", id);
   revalidatePath("/laktat");
 }
+
+/* Laktat från ett pass, inmatat i varvtabellen (2026-11-30, begärt). Ett
+ * test per aktivitet: en ny inmatning ersätter den förra. Raderna märks
+ * "Rep n" efter repnumret i tabellen, så att de hamnar på rätt rad igen. */
+export type LapLactateRow = { rep: number; speedKmh: number | null; heartRate: number | null; lactateMmol: number; rpe: number | null };
+
+export async function saveLapLactate(input: {
+  activityId: string;
+  surface: "lopband" | "bana_ute" | "bana_inne" | "vag";
+  analyzer: string;
+  rows: LapLactateRow[];
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const supabase = await createClient();
+  const { data: act } = await supabase
+    .from("activities")
+    .select("id, user_id, start_time")
+    .eq("id", input.activityId)
+    .maybeSingle();
+  if (!act) return { ok: false, error: "Hittar inte passet." };
+  const rows = input.rows.filter((r) => Number.isFinite(r.lactateMmol));
+  for (const r of rows) {
+    if (!okNum(r.lactateMmol, 0, 39.9)) return { ok: false, error: `Laktatvärdet ${r.lactateMmol} ser inte rätt ut.` };
+    if (!okNum(r.heartRate, 40, 240)) return { ok: false, error: `Pulsen ${r.heartRate} ser inte rätt ut.` };
+    if (!okNum(r.speedKmh, 4, 35)) return { ok: false, error: "En fart ser inte rätt ut." };
+    if (!okNum(r.rpe, 6, 20)) return { ok: false, error: "Borg ska vara mellan 6 och 20." };
+  }
+
+  // Den förra inmatningen för passet ersätts (stickarna följer med, cascade).
+  await supabase.from("lactate_tests").delete().eq("activity_id", input.activityId).eq("kind", "pass");
+  if (rows.length === 0) {
+    revalidatePath("/calendar", "layout");
+    revalidatePath("/laktat");
+    revalidatePath("/dashboard");
+    return { ok: true };
+  }
+
+  const testedOn = new Date(act.start_time as string).toLocaleDateString("sv-SE", { timeZone: "Europe/Stockholm" });
+  const { data: test, error } = await supabase
+    .from("lactate_tests")
+    .insert({
+      user_id: act.user_id,
+      tested_on: testedOn,
+      kind: "pass",
+      surface: input.surface,
+      analyzer: input.analyzer,
+      activity_id: input.activityId,
+    })
+    .select("id")
+    .single();
+  if (error || !test) return { ok: false, error: "Kunde inte spara laktatet." };
+  const { error: sErr } = await supabase.from("lactate_samples").insert(
+    rows.map((r, i) => ({
+      test_id: test.id,
+      user_id: act.user_id,
+      seq: i,
+      label: `Rep ${r.rep}`,
+      speed_kmh: r.speedKmh,
+      heart_rate: r.heartRate,
+      lactate_mmol: r.lactateMmol,
+      rpe: r.rpe,
+    })),
+  );
+  if (sErr) {
+    await supabase.from("lactate_tests").delete().eq("id", test.id);
+    return { ok: false, error: "Kunde inte spara mätvärdena." };
+  }
+  revalidatePath("/calendar", "layout");
+  revalidatePath("/laktat");
+  revalidatePath("/dashboard");
+  return { ok: true };
+}

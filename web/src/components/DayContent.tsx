@@ -577,6 +577,7 @@ export async function DayContent({
                       daySessions,
                       dayEasyParts,
                       THRESHOLD_FLOOR_PACE[scopedUserId] ?? null,
+                      dayLactate,
                     )}
                     floor={THRESHOLD_FLOOR_PACE[scopedUserId] ?? null}
                   />
