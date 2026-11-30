@@ -26,6 +26,10 @@ import {
   resetActivityCategory,
   deletePlannedWorkout,
   updatePlannedWorkout,
+  updatePlannedWorkoutForGroup,
+  addPlannedRepGroupForGroup,
+  updatePlannedRepGroupForGroup,
+  deletePlannedRepGroupForGroup,
   saveTestLt2,
   addPlannedRepGroup,
   updatePlannedRepGroup,
@@ -670,6 +674,9 @@ export async function DayContent({
           {includePlanned && (
             <div className="flex flex-col gap-2">
               <span className={eyebrow}>Planerat pass</span>
+              <p className="text-xs text-[var(--ink-3)]">
+                Ändringar här gäller bara den här löparens pass. Ändra i blocket för att ändra passet för hela gruppen.
+              </p>
           <PlannedSessions
             planned={(plannedWorkouts ?? []) as PlannedRow[]}
             updateAction={updatePlannedWorkout}
@@ -1020,11 +1027,11 @@ export async function SharedPlannedDay({
                 handjusterade löparens. */}
             <PlannedSessions
               planned={[group[0]] as PlannedRow[]}
-              updateAction={updatePlannedWorkout}
+              updateAction={updatePlannedWorkoutForGroup}
               deleteAction={deletePlannedWorkout}
-              addRepGroupAction={addPlannedRepGroup}
-              updateRepGroupAction={updatePlannedRepGroup}
-              deleteRepGroupAction={deletePlannedRepGroup}
+              addRepGroupAction={addPlannedRepGroupForGroup}
+              updateRepGroupAction={updatePlannedRepGroupForGroup}
+              deleteRepGroupAction={deletePlannedRepGroupForGroup}
             />
           </div>
         );
