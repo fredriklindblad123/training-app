@@ -50,6 +50,7 @@ const TYPE_OPTIONS: ActivityCategory[] = [
   "strength",
 ];
 import { CumulativeLineChart, GroupedBarChart, type DayMark, type MarkRow } from "@/components/charts/AnalysisCharts";
+import { WeekTypeTable } from "@/components/charts/WeekTypeTable";
 import { strengthDatesFromDiary, type DiaryLogRow } from "@/lib/diary-strength";
 import { fetchEasyParts } from "@/lib/quality-split";
 import {
@@ -84,60 +85,65 @@ function signed(n: number, digits = 0): string {
   return `${r > 0 ? "+" : ""}${r.toLocaleString("sv-SE")}`;
 }
 
-/* I år och förra året lika tydligt, med en stapel var på samma skala så att
- * skillnaden syns utan att läsa siffrorna. Neutrala toner, inget rött för ett
- * lägre värde (CLAUDE.md, Ton mot adepterna). */
-function TotalTile({
+/* Blocket mot planen och jämförelseblocket i en ruta (2026-11-30, begärt:
+ * "gillar inte hur grafen ser ut"). Blockets värde står stort; planen och
+ * jämförelsen på var sin rad med skillnaden mot blocket. Under dem en tunn
+ * skala där de tre är prickar på samma linje: fylld = blocket, ring =
+ * planen, grå = jämförelsen. Neutrala toner, inget rött för ett lägre värde
+ * (CLAUDE.md, Ton mot adepterna). */
+function CompareTile({
   label,
   now,
-  before,
+  plan,
+  cmp,
+  planLabel = "Planen",
+  cmpLabel,
   unit = "",
   digits = 0,
-  note,
-  nowLabel = "I år",
-  beforeLabel = "Förra året",
 }: {
   label: string;
   now: number;
-  before: number | null;
-  nowLabel?: string;
-  beforeLabel?: string;
+  plan: number | null;
+  cmp: number | null;
+  planLabel?: string;
+  cmpLabel: string;
   unit?: string;
   digits?: number;
-  /** Rad under jämförelsen, t.ex. minuter för en ruta som visar km. */
-  note?: string;
 }) {
-  const max = Math.max(now, before ?? 0, 1);
   const fmtN = (v: number) => Number(v.toFixed(digits)).toLocaleString("sv-SE");
-  const row = (name: string, v: number, color: string, strong: boolean) => (
-    <div className="flex flex-col gap-0.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-xs text-[var(--ink-3)]">{name}</span>
-        <span
-          className={`tabular ${strong ? "display text-xl font-semibold text-[var(--foreground)]" : "text-base text-[var(--ink-2)]"}`}
-        >
-          {fmtN(v)}
-          {unit && <span className="ml-1 text-xs font-normal text-[var(--ink-3)]">{unit}</span>}
-        </span>
-      </div>
-      <div className="h-1.5 rounded-full bg-[var(--line)]">
-        <div className="h-1.5 rounded-full" style={{ width: `${(v / max) * 100}%`, backgroundColor: color }} />
-      </div>
+  const max = Math.max(now, plan ?? 0, cmp ?? 0) * 1.08 || 1;
+  const x = (v: number) => `${(v / max) * 100}%`;
+  const line = (name: string, v: number, mark: React.ReactNode) => (
+    <div className="flex items-baseline justify-between gap-2 text-xs">
+      <span className="flex min-w-0 items-center gap-1.5 text-[var(--ink-3)]">
+        {mark}
+        <span className="truncate">{name}</span>
+      </span>
+      <span className="tabular shrink-0 text-[var(--ink-2)]">
+        {fmtN(v)}
+        <span className="ml-1.5 text-[var(--ink-3)]">{signed(now - v, digits)}</span>
+      </span>
     </div>
   );
+  const ring = <span aria-hidden className="inline-block h-2 w-2 shrink-0 rounded-full border-[1.5px] border-[var(--ink-2)]" />;
+  const grey = <span aria-hidden className="inline-block h-2 w-2 shrink-0 rounded-full bg-[var(--ink-3)]" />;
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] p-3">
-      <span className="display text-[0.6875rem] font-semibold tracking-[0.09em] text-[var(--ink-3)] uppercase">
-        {label}
+    <div className="flex flex-col gap-1.5 rounded-[14px] border border-[var(--line)] bg-[var(--surface)] p-3">
+      <span className="display text-[0.6875rem] font-semibold tracking-[0.09em] text-[var(--ink-3)] uppercase">{label}</span>
+      <span className="display tabular text-[1.5rem] leading-none font-bold text-[var(--foreground)]">
+        {fmtN(now)}
+        {unit && <span className="ml-1 text-xs font-medium text-[var(--ink-3)]">{unit}</span>}
       </span>
-      {row(nowLabel, now, THIS_YEAR, true)}
-      {before != null && row(beforeLabel, before, LAST_YEAR, false)}
-      {before != null && (
-        <span className="tabular text-xs text-[var(--ink-2)]">
-          {signed(now - before, digits)} mot {beforeLabel.toLowerCase()}
+      {(plan != null || cmp != null) && (
+        <span aria-hidden className="relative my-1 block h-2.5">
+          <span className="absolute top-1/2 right-0 left-0 h-px bg-[var(--line)]" />
+          {cmp != null && <span className="absolute top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--ink-3)]" style={{ left: x(cmp) }} />}
+          {plan != null && <span className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-[1.5px] border-[var(--ink-2)] bg-[var(--surface)]" style={{ left: x(plan) }} />}
+          <span className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--foreground)]" style={{ left: x(now) }} />
         </span>
       )}
-      {note && <span className="tabular text-xs text-[var(--ink-3)]">{note}</span>}
+      {plan != null && line(planLabel, plan, ring)}
+      {cmp != null && line(cmpLabel, cmp, grey)}
     </div>
   );
 }
@@ -239,8 +245,11 @@ export default async function AnalysPage({
   const comparisonOptions = started.filter((b) => b.id !== block.id);
   /* "Planen" som jämförelse (2026-11-27, begärt). Då jämförs rutorna och
      grafen med blockets planerade pass i stället för med ett annat block. */
-  const planChosen = jmf === "plan";
-  const comparison = planChosen ? null : (comparisonOptions.find((b) => b.id === jmf) ?? defaultComparison);
+  /* Planen jämförs alltid när den finns (2026-11-30, begärt: blocket, planen
+     och jämförelseblocket i samma rutor och grafer). Jämför med väljer bara
+     blocket; ett gammalt jmf=plan i en sparad länk ger förra årets block. */
+  const planChosen = false;
+  const comparison = comparisonOptions.find((b) => b.id === jmf) ?? defaultComparison;
   const isLastYear = comparison != null && comparison.id === defaultComparison?.id;
   // "ht 2026", "vår 2026" — kort nog för etiketter i 390 px.
   const shortName = (b: AnalysisBlock) =>
@@ -380,11 +389,9 @@ export default async function AnalysPage({
       strengthSessions: new Set(due.filter((p) => p.workout_type === "strength").map((p) => p.scheduled_date)).size,
     };
   };
-  const before: BlockTotals | null = planChosen
-    ? planTotals(true)
-    : comparison
-      ? totalsUpToDay(chosenVolume, comparison, daysSoFar, chosenDiaryStrength)
-      : null;
+  const before: BlockTotals | null = comparison
+    ? totalsUpToDay(chosenVolume, comparison, daysSoFar, chosenDiaryStrength)
+    : null;
   // Alternativ träning räknas aldrig i distans, bara i tid (sessionKm), så
   // Distans är löpdistansen och alternativ träning visas i minuter.
   const kmMain = now.km;
@@ -392,28 +399,19 @@ export default async function AnalysPage({
   const crossOnly = sessions.filter((s) => s.category === "cross_training");
   const showCross = include.has("cross_training");
   const cross = totalsUpToDay(crossOnly, block, daysSoFar);
-  const crossBefore = planChosen
-    ? {
-        minutes: planned
-          .filter((p) => p.workout_type === "cross_training" && dayIndex(p.scheduled_date, block.start_date) < daysSoFar && p.scheduled_date >= block.start_date)
-          .reduce((a, p) => a + (p.target_duration_seconds ?? 0) / 60, 0),
-      }
-    : comparison
-      ? totalsUpToDay(crossOnly, comparison, daysSoFar)
-      : null;
+  const crossBefore = comparison ? totalsUpToDay(crossOnly, comparison, daysSoFar) : null;
+  const crossPlan = planned
+    .filter((p) => p.workout_type === "cross_training" && p.scheduled_date >= block.start_date && dayIndex(p.scheduled_date, block.start_date) < daysSoFar)
+    .reduce((a, p) => a + (p.target_duration_seconds ?? 0) / 60, 0);
   // Snitt per vecka: delat med antalet veckor som passerat (dagar / 7).
   // Jämförelseblocket delas med sina egna dagar om det är kortare.
   const per = perWeek ? 7 / daysSoFar : 1;
-  const perBefore = perWeek && planChosen ? 7 / daysSoFar : perWeek && comparison ? 7 / Math.min(daysSoFar, blockLength(comparison)) : 1;
+  const perBefore = perWeek && comparison ? 7 / Math.min(daysSoFar, blockLength(comparison)) : 1;
   const scaled = (v: number) => v * per;
   const scaledOrNull = (v: number | null | undefined) => (v == null ? null : v * perBefore);
   // Kvalitets- och styrkepass räknas alltid, oavsett valda typer.
   const nowAll = totalsUpToDay(sessions, block, daysSoFar, diaryStrength);
-  const beforeAll = planChosen
-    ? planTotals(false)
-    : comparison
-      ? totalsUpToDay(sessions, comparison, daysSoFar, diaryStrength)
-      : null;
+  const beforeAll = comparison ? totalsUpToDay(sessions, comparison, daysSoFar, diaryStrength) : null;
 
   // --- Grafen: ett mått, en jämförelse, en vy -----------------------------
   /* Mot planen jämfördes först bara antal pass: planen hade ingen tid eller
@@ -423,23 +421,36 @@ export default async function AnalysPage({
   const planHasNumbers = planned.some(
     (p) => (p.target_duration_seconds ?? 0) > 0 || (p.target_distance_meters ?? 0) > 0,
   );
-  const mot: "fjol" | "plan" =
-    (motParam === "plan" && hasPlan) || (!comparison && hasPlan) ? "plan" : "fjol";
+  void motParam;
   const graf: "minuter" | "distans" | "pass" =
-    mot === "plan" && !planHasNumbers
-      ? "pass"
-      : grafParam === "distans" || grafParam === "pass"
-        ? grafParam
-        : "minuter";
-  // Planens värde per dag i blocket, för grafen (tid eller distans).
-  const planDaily = Array.from({ length }, () => 0);
-  if (mot === "plan" && graf !== "pass")
+    grafParam === "distans" || grafParam === "pass" ? grafParam : "minuter";
+  // Planens summor fram till samma dag, för rutorna.
+  const planT = hasPlan ? planTotals(true) : null;
+  const planAllT = hasPlan ? planTotals(false) : null;
+  /* Planens värde per dag i blocket och per passtyp, för grafen och
+     veckotabellen. Tid utan styrka, distans utan alternativträning, och
+     antal pass räknat på planerade pass (utom vila). Utan tid eller distans
+     i planen visas planen bara i antal pass. */
+  const showPlanSeries = hasPlan && (graf === "pass" || planHasNumbers);
+  const planValue = (p: PlannedWorkout) =>
+    graf === "pass"
+      ? 1
+      : graf === "minuter"
+        ? p.workout_type === "strength" ? 0 : (p.target_duration_seconds ?? 0) / 60
+        : p.workout_type === "cross_training" ? 0 : (p.target_distance_meters ?? 0) / 1000;
+  const planDailyFor = (types: (t: string) => boolean) => {
+    const out = Array.from({ length }, () => 0);
     for (const p of planned) {
       const i = dayIndex(p.scheduled_date, block.start_date);
-      if (i < 0 || i >= length || !include.has(p.workout_type)) continue;
-      if (graf === "minuter" && p.workout_type !== "strength") planDaily[i] += (p.target_duration_seconds ?? 0) / 60;
-      if (graf === "distans" && p.workout_type !== "cross_training") planDaily[i] += (p.target_distance_meters ?? 0) / 1000;
+      if (i < 0 || i >= length || p.workout_type === "rest" || !types(p.workout_type)) continue;
+      out[i] += planValue(p);
     }
+    return out;
+  };
+  // Planens passtyper i appens kategorier: långpass och distans är egna
+  // kategorier, tröskeltest räknas som tröskel.
+  const planCategory = (t: string) => (t === "threshold_test" ? "threshold" : t);
+  const planDaily = planDailyFor((t) => include.has(planCategory(t)));
   const vy: "vecka" | "ack" = vyParam === "ack" ? "ack" : "vecka";
   const unit = graf === "minuter" ? "min" : graf === "distans" ? "km" : "pass";
 
@@ -497,9 +508,19 @@ export default async function AnalysPage({
         values: weeklySums(daily.slice(0, days)),
       };
     });
-  const stackNow = typesShown.length > 1 ? stackFor(block, daysSoFar) : null;
-  const stackBefore =
-    typesShown.length > 1 && comparison ? stackFor(comparison, blockLength(comparison)) : null;
+  // Per passtyp för båda blocken och planen — till staplarna (flera typer)
+  // och till veckotabellen under grafen (alltid).
+  const typesNow = stackFor(block, daysSoFar);
+  const typesBefore = comparison ? stackFor(comparison, blockLength(comparison)) : null;
+  const typesPlan = showPlanSeries
+    ? typesShown.map((t) => ({
+        label: CATEGORY_LABELS[t],
+        color: categoryColorVar(t) ?? "var(--ink-3)",
+        values: weeklySums(planDailyFor((x) => planCategory(x) === t)),
+      }))
+    : null;
+  const stackNow = typesShown.length > 1 ? typesNow : null;
+  const stackBefore = typesShown.length > 1 ? typesBefore : null;
   // Passtyper utan ett enda värde i något av blocken tas bort ur båda.
   const usedTypes = new Set(
     [...(stackNow ?? []), ...(stackBefore ?? [])].filter((seg) => seg.values.some((v) => v > 0)).map((seg) => seg.label),
@@ -512,23 +533,20 @@ export default async function AnalysPage({
     typer?: string | null;
     visa?: boolean;
     graf?: string;
-    mot?: string;
     vy?: string;
     jmf?: string | null;
   }) => {
     const t = o.typer !== undefined ? o.typer : typer ?? null;
     const v = o.visa ?? perWeek;
     const g = o.graf ?? graf;
-    const m = o.mot ?? mot;
     const y = o.vy ?? vy;
     return (
       `/analys?block=${block.id}${athleteQuery}` +
       (t != null ? `&typer=${t}` : "") +
       (v ? "&visa=vecka" : "") +
       (g !== "minuter" ? `&graf=${g}` : "") +
-      (m === "plan" ? "&mot=plan" : "") +
       (y === "ack" ? "&vy=ack" : "") +
-      (o.jmf !== undefined ? (o.jmf ? `&jmf=${o.jmf}` : "") : jmf && !isLastYear ? `&jmf=${planChosen ? "plan" : comparison?.id}` : "")
+      (o.jmf !== undefined ? (o.jmf ? `&jmf=${o.jmf}` : "") : jmf && !isLastYear && comparison ? `&jmf=${comparison.id}` : "")
     );
   };
   const typeHref = (t: string) => {
@@ -539,25 +557,6 @@ export default async function AnalysPage({
   };
   const visaHref = (vecka: boolean) => href({ visa: vecka });
 
-  // --- Planerat mot gjort per vecka (samma regel som Uppföljning) ---------
-  const weekStats = Array.from({ length: weeks }, (_, w) => {
-    const start = shiftKey(block.start_date, w * 7);
-    if (start > today) return null;
-    const end = shiftKey(block.start_date, Math.min(w * 7 + 6, length - 1));
-    const s = computeRangeStats({
-      range: { startDate: start, endDate: end },
-      planned,
-      sessions,
-      competitionDates: [],
-      today,
-      diaryStrengthDates: diaryStrength,
-      interruptions,
-    });
-    return {
-      due: s.qualityDue + s.distanceDue + s.strengthDue,
-      done: s.qualityDone + s.distanceDone + s.strengthDone,
-    };
-  });
   const blockStats = computeRangeStats({
     range: { startDate: block.start_date, endDate: block.end_date },
     planned,
@@ -567,27 +566,6 @@ export default async function AnalysPage({
     diaryStrengthDates: diaryStrength,
     interruptions,
   });
-  // Planerat och gjort ackumulerat: samma räkning som veckorna, från
-  // blockets start till och med varje dag.
-  const planCumulative =
-    mot === "plan" && vy === "ack"
-      ? Array.from({ length: daysSoFar }, (_, i) => {
-          const st = computeRangeStats({
-            range: { startDate: block.start_date, endDate: shiftKey(block.start_date, i) },
-            planned,
-            sessions,
-            competitionDates: [],
-            today,
-            diaryStrengthDates: diaryStrength,
-            interruptions,
-          });
-          return {
-            due: st.qualityDue + st.distanceDue + st.strengthDue,
-            done: st.qualityDone + st.distanceDone + st.strengthDone,
-          };
-        })
-      : null;
-
   const weekLabel = (w: number) => {
     const s = shiftKey(block.start_date, w * 7);
     const e = shiftKey(block.start_date, Math.min(w * 7 + 6, length - 1));
@@ -604,7 +582,7 @@ export default async function AnalysPage({
       ].filter(Boolean);
       return parts.length ? `${year} ${parts.join(", ")}` : null;
     };
-    const notes = [count(marksNow, nowLower), mot === "plan" ? null : count(marksBefore, cmpLower)].filter(Boolean);
+    const notes = [count(marksNow, nowLower), count(marksBefore, cmpLower)].filter(Boolean);
     return `v${w + 1} · ${short(s)}–${short(e)}${notes.length ? ` · ${notes.join(" · ")}` : ""}`;
   };
 
@@ -789,23 +767,18 @@ export default async function AnalysPage({
                 {
                   key: "jmf",
                   label: "Jämför med",
-                  value: planChosen
-                    ? "Planen, samma dag"
-                    : comparison
-                      ? `${comparison.name}${blockLength(comparison) < daysSoFar ? " (hela)" : ", samma dag"}`
+                  value: comparison
+                    ? `${comparison.name}${blockLength(comparison) < daysSoFar ? " (hela)" : ", samma dag"}${hasPlan ? " · och planen" : ""}`
+                    : hasPlan
+                      ? "planen"
                       : "inget block",
                   body: (
                     <div className="flex flex-col">
                       {hasPlan && (
-                        <Link
-                          href={href({ jmf: "plan" })}
-                          scroll={false}
-                          aria-current={planChosen ? "true" : undefined}
-                          className={`flex min-h-10 items-center justify-between gap-2 ${planChosen ? "font-semibold text-[var(--foreground)]" : "text-[var(--ink-2)]"}`}
-                        >
-                          Planen
-                          <span className="text-xs text-[var(--ink-3)]">blockets planerade pass</span>
-                        </Link>
+                        <p className="pb-1 text-xs text-[var(--ink-3)]">
+                          Blockets plan visas alltid bredvid, i rutorna, grafen och tabellen. Här väljer du vilket block
+                          som jämförs.
+                        </p>
                       )}
                       {[...comparisonOptions].reverse().map((b) => (
                         <Link
@@ -879,6 +852,40 @@ export default async function AnalysPage({
             <div className="border-t border-[var(--line)] px-3.5 py-2">{row.body}</div>
           </details>
         ))}
+        {/* Visningen, på samma ställe som urvalet (2026-11-30, begärt: "allt
+            på samma plats"). Summera styr rutorna; Graf och Visa grafen. */}
+        <div className="flex flex-col gap-2.5 border-t border-[var(--line)] px-3.5 py-3">
+          {[
+            {
+              label: "Summera",
+              options: [
+                { key: "tot", label: "Totalt", href: visaHref(false), active: !perWeek },
+                { key: "vecka", label: "Per vecka", href: visaHref(true), active: perWeek },
+              ],
+            },
+            {
+              label: "Graf",
+              options: (["minuter", "distans", "pass"] as const).map((g) => ({
+                key: g,
+                label: g === "minuter" ? "Tid" : GRAF_LABELS[g],
+                href: href({ graf: g }),
+                active: graf === g,
+              })),
+            },
+            {
+              label: "Visa",
+              options: [
+                { key: "vecka", label: "Vecka för vecka", href: href({ vy: "vecka" }), active: vy === "vecka" },
+                { key: "ack", label: "Ackumulerat", href: href({ vy: "ack" }), active: vy === "ack" },
+              ],
+            },
+          ].map((c) => (
+            <div key={c.label} className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-[var(--ink-3)]">{c.label}</span>
+              <SegmentedSmall label={c.label} options={c.options} />
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* ===== Blockbokslut (C5, 2026-11-21) ===== */}
@@ -933,48 +940,47 @@ export default async function AnalysPage({
 
 
       <section className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-col gap-0.5">
           <h2 className="display text-xl leading-tight font-semibold text-[var(--foreground)]">
-            {planChosen ? "Mot planen" : comparison ? `Mot ${cmpLower}` : ongoing ? "Hittills i blocket" : "Hela blocket"}
+            {ongoing ? "Hittills i blocket" : "Hela blocket"}
+            {perWeek ? ", per vecka" : ""}
           </h2>
-          <SegmentedSmall
-            label="Summering"
-            options={[
-              { key: "tot", label: "Totalt", href: visaHref(false), active: !perWeek },
-              { key: "vecka", label: "Per vecka", href: visaHref(true), active: perWeek },
-            ]}
-          />
+          <p className="text-sm text-[var(--ink-2)]">
+            Stort: {nowName}.
+            {planT ? " Ring: planen." : ""}
+            {comparison ? ` Grå: ${cmpLower}.` : ""} Siffran efter är skillnaden mot {nowName}.
+          </p>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-          <TotalTile nowLabel={nowName} beforeLabel={cmpName} label="Träningstid (min)" now={scaled(now.minutes)} before={scaledOrNull(before?.minutes)} />
-          <TotalTile
-            nowLabel={nowName}
-            beforeLabel={cmpName}
+          <CompareTile cmpLabel={cmpName} label="Träningstid (min)" now={scaled(now.minutes)} plan={planT && planHasNumbers ? planT.minutes * per : null} cmp={scaledOrNull(before?.minutes)} />
+          <CompareTile
+            cmpLabel={cmpName}
             label="Distans"
             now={scaled(kmMain)}
-            before={scaledOrNull(kmMainBefore)}
+            plan={planT && planHasNumbers ? planT.km * per : null}
+            cmp={scaledOrNull(kmMainBefore)}
             unit="km"
             digits={perWeek ? 1 : 0}
           />
           {showCross && (
-            <TotalTile
-            nowLabel={nowName}
-            beforeLabel={cmpName}
+            <CompareTile
+              cmpLabel={cmpName}
               label="Alternativ träning"
               now={scaled(cross.minutes)}
-              before={scaledOrNull(crossBefore?.minutes)}
+              plan={hasPlan && planHasNumbers ? crossPlan * per : null}
+              cmp={scaledOrNull(crossBefore?.minutes)}
               unit="min"
             />
           )}
-          <TotalTile nowLabel={nowName} beforeLabel={cmpName} label="Träningsdagar" now={scaled(now.trainingDays)} before={scaledOrNull(before?.trainingDays)} digits={perWeek ? 1 : 0} />
-          <TotalTile nowLabel={nowName} beforeLabel={cmpName} label="Kvalitetspass" now={scaled(nowAll.qualitySessions)} before={scaledOrNull(beforeAll?.qualitySessions)} digits={perWeek ? 1 : 0} />
-          <TotalTile nowLabel={nowName} beforeLabel={cmpName} label="Styrkepass" now={scaled(nowAll.strengthSessions)} before={scaledOrNull(beforeAll?.strengthSessions)} digits={perWeek ? 1 : 0} />
-          <TotalTile
-            nowLabel={nowName}
-            beforeLabel={cmpName}
+          <CompareTile cmpLabel={cmpName} label="Träningsdagar" now={scaled(now.trainingDays)} plan={planT ? planT.trainingDays * per : null} cmp={scaledOrNull(before?.trainingDays)} digits={perWeek ? 1 : 0} />
+          <CompareTile cmpLabel={cmpName} label="Kvalitetspass" now={scaled(nowAll.qualitySessions)} plan={planAllT ? planAllT.qualitySessions * per : null} cmp={scaledOrNull(beforeAll?.qualitySessions)} digits={perWeek ? 1 : 0} />
+          <CompareTile cmpLabel={cmpName} label="Styrkepass" now={scaled(nowAll.strengthSessions)} plan={planAllT ? planAllT.strengthSessions * per : null} cmp={scaledOrNull(beforeAll?.strengthSessions)} digits={perWeek ? 1 : 0} />
+          <CompareTile
+            cmpLabel={cmpName}
             label="Sjuk/skadad, dagar"
             now={scaled(sickNow.sick + sickNow.injured)}
-            before={sickBefore ? (sickBefore.sick + sickBefore.injured) * perBefore : null}
+            plan={null}
+            cmp={sickBefore ? (sickBefore.sick + sickBefore.injured) * perBefore : null}
             digits={perWeek ? 1 : 0}
           />
         </div>
@@ -982,7 +988,7 @@ export default async function AnalysPage({
         <p >
           {perWeek
             ? `Snitt per vecka över ${(daysSoFar / 7).toLocaleString("sv-SE", { maximumFractionDigits: 1 })} veckor${
-                planChosen ? ", mot planen för samma dagar" : comparison ? `, samma antal dagar ${cmpLower}` : ""
+                comparison ? `, samma antal dagar ${cmpLower}` : ""
               }. `
             : ""}
           Alternativ träning (cykel, crosstrainer, vattenlöpning) räknas i tid men aldrig i
@@ -1019,57 +1025,13 @@ export default async function AnalysPage({
       <section className="flex flex-col gap-3">
         <div>
           <h2 className="display text-xl leading-tight font-semibold text-[var(--foreground)]">
-            {GRAF_LABELS[graf]} {vy === "vecka" ? "per vecka" : "ackumulerat"}
-            {mot === "plan" ? " mot planen" : comparison ? ` mot ${cmpLower}` : ""}
+            {GRAF_LABELS[graf]} {vy === "vecka" ? "vecka för vecka" : "ackumulerat"}
           </h2>
           <p className="mt-1 max-w-3xl text-sm text-[var(--ink-2)]">
-            {mot === "plan" && graf !== "pass"
-              ? `${graf === "minuter" ? "Träningstiden" : "Sträckan"} mot planens ${graf === "minuter" ? "planerade tid" : "planerade distans"} för de valda passtyperna${vy === "vecka" ? ", per blockvecka" : ", dag för dag"}. Planen visas för hela blocket, det gjorda fram till idag.`
-              : mot === "plan"
-              ? "Kvalitet, distans och styrka räknas inom veckan, inte dag för dag. Bara dagar som passerat räknas. Ett planerat pass på en sjuk- eller skaddag som inte blev av räknas inte" +
-                (blockStats.excusedCount > 0 ? ` (${blockStats.excusedCount} i blocket).` : ".")
-              : `${graf === "minuter" ? "Träningstiden" : graf === "distans" ? "Sträckan" : "Antal pass"} för de valda passtyperna${
-                  vy === "vecka" ? ", per blockvecka" : ", dag för dag i blocket"
-                }. Tryck i grafen för att se en ${vy === "vecka" ? "vecka" : "dag"}.`}
-          </p>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <SegmentedSmall
-              label="Mått"
-              options={(["minuter", "distans", "pass"] as const).map((g) => ({
-                key: g,
-                label: g === "minuter" ? "Tid" : GRAF_LABELS[g],
-                href: href({ graf: g }),
-                active: graf === g,
-                disabled: mot === "plan" && g !== "pass" && !planHasNumbers,
-              }))}
-            />
-            <SegmentedSmall
-              label="Visa"
-              options={[
-                { key: "vecka", label: "Per vecka", href: href({ vy: "vecka" }), active: vy === "vecka" },
-                { key: "ack", label: "Ackumulerat", href: href({ vy: "ack" }), active: vy === "ack" },
-              ]}
-            />
-            {(comparison || hasPlan) && (
-              <SegmentedSmall
-                label="Jämför med"
-                options={[
-                  ...(comparison
-                    ? [{ key: "fjol", label: `mot ${cmpLower}`, href: href({ mot: "fjol" }), active: mot === "fjol" }]
-                    : []),
-                  ...(hasPlan
-                    ? [{ key: "plan", label: "mot planen", href: href({ mot: "plan" }), active: mot === "plan" }]
-                    : []),
-                ]}
-              />
-            )}
-          </div>
-          <p className="text-xs text-[var(--ink-3)]">
-            Valen gäller bara den här grafen. Vilket block som jämförs väljer du under Jämför med i toppen.
-            {mot === "plan" && !planHasNumbers ? " Planen har ingen tid eller distans och jämförs i antal pass." : ""}
+            {`${graf === "minuter" ? "Träningstiden" : graf === "distans" ? "Sträckan" : "Antal pass"} för de valda passtyperna${
+              vy === "vecka" ? ", per blockvecka" : ", dag för dag i blocket"
+            }: ${nowName}${showPlanSeries ? ", planen" : ""}${comparison ? ` och ${cmpLower}` : ""}. Planen visas för hela blocket, det gjorda fram till idag.`}
+            {hasPlan && !showPlanSeries ? " Planen har ingen tid eller distans; välj Pass för att se den." : ""}
           </p>
         </div>
 
@@ -1078,55 +1040,38 @@ export default async function AnalysPage({
             groups={Array.from({ length: weeks }, (_, w) => `v${w + 1}`)}
             groupLabels={Array.from({ length: weeks }, (_, w) => weekLabel(w))}
             defaultIndex={Math.floor((daysSoFar - 1) / 7)}
-            markRows={mot === "plan" ? markRows.slice(0, 1) : markRows}
+            markRows={markRows}
             unit={unit}
+            noTypeTable
             ariaLabel={`${GRAF_LABELS[graf]} per blockvecka`}
-            series={
-              mot === "plan" && graf !== "pass"
+            series={[
+              ...(dailyBefore
                 ? [
-                    { label: "Planerat", short: "plan", values: weeklySums(planDaily), color: "var(--ink-2)", style: "outline" as const },
                     {
-                      label: "Gjort",
-                      short: "gjort",
-                      values: Array.from({ length: weeks }, (_, w) => {
-                        const ws = weeklySums(dailyNow);
-                        return w < ws.length ? ws[w] : null;
-                      }),
-                      color: THIS_YEAR,
-                      style: "fill" as const,
+                      label: cmpName,
+                      short: markRows[1]?.label,
+                      values: weeklySums(dailyBefore),
+                      color: LAST_YEAR,
+                      style: "outline" as const,
+                      ...(weeklyByTypeBefore && weeklyByTypeBefore.length > 1 ? { stack: weeklyByTypeBefore } : {}),
                     },
                   ]
-                : mot === "plan"
-                ? [
-                    { label: "Planerat", short: "plan", values: weekStats.map((x) => (x ? x.due : null)), color: "var(--ink-2)", style: "outline" as const },
-                    { label: "Gjort", short: "gjort", values: weekStats.map((x) => (x ? x.done : null)), color: THIS_YEAR, style: "fill" as const },
-                  ]
-                : [
-                    ...(dailyBefore
-                      ? [
-                          {
-                            label: cmpName,
-                            short: markRows[1]?.label,
-                            values: weeklySums(dailyBefore),
-                            color: LAST_YEAR,
-                            style: "outline" as const,
-                            ...(weeklyByTypeBefore && weeklyByTypeBefore.length > 1 ? { stack: weeklyByTypeBefore } : {}),
-                          },
-                        ]
-                      : []),
-                    {
-                      label: nowName,
-                      short: markRows[0].label,
-                      values: Array.from({ length: weeks }, (_, w) => {
-                        const ws = weeklySums(dailyNow);
-                        return w < ws.length ? ws[w] : null;
-                      }),
-                      color: THIS_YEAR,
-                      style: "fill" as const,
-                      ...(weeklyByType && weeklyByType.length > 1 ? { stack: weeklyByType } : {}),
-                    },
-                  ]
-            }
+                : []),
+              ...(showPlanSeries
+                ? [{ label: "Planen", short: "plan", values: weeklySums(planDaily), color: "var(--ink-2)", style: "outline" as const }]
+                : []),
+              {
+                label: nowName,
+                short: markRows[0].label,
+                values: Array.from({ length: weeks }, (_, w) => {
+                  const ws = weeklySums(dailyNow);
+                  return w < ws.length ? ws[w] : null;
+                }),
+                color: THIS_YEAR,
+                style: "fill" as const,
+                ...(weeklyByType && weeklyByType.length > 1 ? { stack: weeklyByType } : {}),
+              },
+            ]}
           />
         ) : (
           <CumulativeLineChart
@@ -1135,29 +1080,47 @@ export default async function AnalysPage({
             ariaLabel={`${GRAF_LABELS[graf]} ackumulerat i ${block.name}`}
             defaultIndex={daysSoFar - 1}
             dayLabels={dayLabels}
-            markRows={mot === "plan" ? markRows.slice(0, 1) : markRows}
-            series={
-              mot === "plan" && graf !== "pass"
-                ? [
-                    { label: "Planerat", values: cumulative(planDaily), color: "var(--ink-2)", dashed: true },
-                    { label: "Gjort", values: cumulative(dailyNow), color: THIS_YEAR },
-                  ]
-                : mot === "plan" && planCumulative
-                ? [
-                    { label: "Planerat", values: planCumulative.map((x) => x.due), color: "var(--ink-2)", dashed: true },
-                    { label: "Gjort", values: planCumulative.map((x) => x.done), color: THIS_YEAR },
-                  ]
-                : [
-                    ...(dailyBefore
-                      ? [{ label: cmpName, values: cumulative(dailyBefore), color: LAST_YEAR, dashed: true }]
-                      : []),
-                    { label: nowName, values: cumulative(dailyNow), color: THIS_YEAR },
-                  ]
-            }
+            markRows={markRows}
+            series={[
+              ...(dailyBefore ? [{ label: cmpName, values: cumulative(dailyBefore), color: LAST_YEAR, dashed: true }] : []),
+              ...(showPlanSeries ? [{ label: "Planen", values: cumulative(planDaily), color: "var(--ink-2)", dashed: true }] : []),
+              { label: nowName, values: cumulative(dailyNow), color: THIS_YEAR },
+            ]}
           />
         )}
 
-        {mot === "plan" && (
+        {/* Vecka för vecka per passtyp (2026-11-30, begärt): ersätter
+            tabellen för en vald vecka under staplarna. */}
+        <WeekTypeTable
+          weeks={Array.from({ length: weeks }, (_, w) => `v${w + 1}`)}
+          weekRanges={Array.from({ length: weeks }, (_, w) => {
+            const st = shiftKey(block.start_date, w * 7);
+            const en = shiftKey(block.start_date, Math.min(w * 7 + 6, length - 1));
+            return `${short(st)}–${short(en)}`;
+          })}
+          unit={unit}
+          digits={graf === "distans" ? 1 : 0}
+          currentWeek={ongoing ? Math.floor((daysSoFar - 1) / 7) : null}
+          series={[
+            {
+              key: "now",
+              label: nowName,
+              total: Array.from({ length: weeks }, (_, w) => {
+                const ws = weeklySums(dailyNow);
+                return w < ws.length ? ws[w] : null;
+              }),
+              byType: typesNow,
+            },
+            ...(showPlanSeries && typesPlan
+              ? [{ key: "plan" as const, label: "Planen", total: weeklySums(planDaily), byType: typesPlan }]
+              : []),
+            ...(dailyBefore && typesBefore
+              ? [{ key: "cmp" as const, label: cmpName, total: weeklySums(dailyBefore), byType: typesBefore }]
+              : []),
+          ]}
+        />
+
+        {hasPlan && (
           <dl className="grid grid-cols-3 gap-2 text-center">
             {[
               { label: "Kvalitet", done: blockStats.qualityDone, due: blockStats.qualityDue },
@@ -1165,7 +1128,7 @@ export default async function AnalysPage({
               { label: "Styrka", done: blockStats.strengthDone, due: blockStats.strengthDue },
             ].map((k) => (
               <div key={k.label} className="rounded-md bg-[var(--surface-raised)] px-2 py-2">
-                <dt className="text-[0.65rem] tracking-wider text-[var(--ink-3)] uppercase">{k.label}</dt>
+                <dt className="text-[0.65rem] tracking-wider text-[var(--ink-3)] uppercase">{k.label} mot planen</dt>
                 <dd className="tabular text-sm font-medium text-[var(--foreground)]">
                   {k.due > 0 ? `${k.done}/${k.due}${pct(k.done, k.due)}` : "—"}
                 </dd>

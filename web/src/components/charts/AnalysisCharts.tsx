@@ -277,7 +277,11 @@ export function GroupedBarChart({
   groupLabels,
   defaultIndex,
   markRows,
+  noTypeTable = false,
 }: {
+  /** Ingen tabell per passtyp för vald vecka — sidan visar då en egen
+   * tabell vecka för vecka (WeekTypeTable). */
+  noTypeTable?: boolean;
   /** Markeringsrader med en post per DAG (7 per grupp), ritas som remsor
    * under veckans staplar. */
   markRows?: MarkRow[];
@@ -490,7 +494,7 @@ export function GroupedBarChart({
           );
         })}
       </svg>
-      {stacked && typeRows.length > 0 ? (
+      {stacked && typeRows.length > 0 && !noTypeTable ? (
         <div className="flex max-w-md flex-col gap-1.5">
           <p className="tabular text-sm font-medium text-[var(--foreground)]">{groupLabels[hi]}</p>
           <table className="w-full border-collapse text-sm">
