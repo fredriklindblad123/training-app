@@ -27,6 +27,9 @@ export type ClosureColumn = {
   block: ClosureBlock;
   ongoing: boolean;
   weeks: number;
+  /** Blockets hela längd i dagar; större än `days` när blocket är avkortat
+   * till samma antal dagar som det pågående. */
+  fullDays: number;
   minutesPerWeek: number;
   kmPerWeek: number;
   longestWeek: number;
@@ -95,9 +98,20 @@ export async function blockClosure(
     .map((r) => ({ date: r.competitions.competition_date, event: r.event, result: formatRaceSeconds(r.result_seconds) }))
     .sort((a, b) => a.date.localeCompare(b.date));
 
+  /* Samma antal dagar i alla kolumner (2026-11-30, begärt): ett pågående
+     block på 9 veckor jämfördes förut med tidigare block på 10 och 12 —
+     längsta vecka, träningsdagar och sjukdagar räknades då över olika långa
+     perioder. Nu räknas de tidigare blocken bara över sina första lika många
+     dagar. Loppen efter blocken gäller fortfarande hela blocken. */
+  const currentOngoing = today >= current.start_date && today <= current.end_date;
+  const limit = currentOngoing ? dayCount(current.start_date, today) : null;
   return cols.map((b) => {
     const ongoing = today >= b.start_date && today <= b.end_date;
-    const end = ongoing ? today : b.end_date;
+    const fullDays = dayCount(b.start_date, b.end_date);
+    let end = ongoing ? today : b.end_date;
+    if (limit != null && b.id !== current.id && fullDays > limit) {
+      end = toDateKey(addDays(new Date(`${b.start_date}T12:00:00`), limit - 1));
+    }
     const days = dayCount(b.start_date, end);
     const inside = sessions.filter((s) => s.date >= b.start_date && s.date <= end);
     const minutes = inside.reduce((sum, s) => sum + trainingSeconds(s), 0) / 60;
@@ -113,6 +127,7 @@ export async function blockClosure(
       block: b,
       ongoing,
       weeks: days / 7,
+      fullDays,
       minutesPerWeek: (minutes / days) * 7,
       kmPerWeek: (km / days) * 7,
       longestWeek: Math.max(0, ...byWeek.values()),

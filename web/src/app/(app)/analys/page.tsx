@@ -858,7 +858,9 @@ export default async function AnalysPage({
       {closure.length > 1 && (
         <Section
           title={ongoing ? "Blocket hittills" : "Bokslut"}
-          description={`Mot de ${closure.length - 1 === 1 ? "senaste blocket" : `${closure.length - 1} senaste blocken`} av samma typ (${PHASE_LABELS[block.phase as PhaseType] ?? block.phase}).`}
+          description={`Mot de ${closure.length - 1 === 1 ? "senaste blocket" : `${closure.length - 1} senaste blocken`} av samma typ (${PHASE_LABELS[block.phase as PhaseType] ?? block.phase})${
+            ongoing ? `, räknat över samma antal dagar: de första ${daysSoFar} dagarna i varje block` : ""
+          }.`}
         >
           <Observations items={closureObs} source="Ur klockan och dagboken · sjuk- och skadedagar är självskattade" />
           <DataTable
@@ -868,7 +870,13 @@ export default async function AnalysPage({
               ...closure.map((c, i) => (
                 <span key={c.block.id} className="flex flex-col">
                   <span>{i === 0 ? "Detta" : c.block.name.replace(/^Allmän förberedelse /, "").replace(/^Tävlingsperiod /, "")}</span>
-                  <span className="font-normal text-[var(--ink-3)]">{formatNumber(c.weeks, 0)} v{c.ongoing ? " hittills" : ""}</span>
+                  <span className="font-normal text-[var(--ink-3)]">
+                    {c.ongoing
+                      ? `${formatNumber(c.weeks, 0)} v hittills`
+                      : c.days < c.fullDays
+                        ? `första ${formatNumber(c.weeks, 0)} v av ${formatNumber(c.fullDays / 7, 0)}`
+                        : `${formatNumber(c.weeks, 0)} v`}
+                  </span>
                 </span>
               )),
             ]}
@@ -896,9 +904,12 @@ export default async function AnalysPage({
           )}
           <HowCalculated>
             <p>
-              Träningstid och distans är snitt per vecka över blockets dagar — för ett pågående block
-              bara dagarna hittills. Tiden är hela passet utan styrka, samma regel som Idag. Distans
-              räknas utan alternativ träning. Lopp är 800 och 1500 m inom åtta veckor efter blocket.
+              Alla kolumner räknas över lika många dagar. För ett pågående block är det dagarna
+              hittills, och de tidigare blocken räknas då bara över sina första lika många dagar — så
+              att längsta vecka, träningsdagar och sjukdagar inte jämför olika långa perioder.
+              Träningstid och distans är snitt per vecka. Tiden är hela passet utan styrka, samma regel
+              som Idag. Distans räknas utan alternativ träning. Lopp är 800 och 1500 m inom åtta veckor
+              efter hela blocket.
             </p>
           </HowCalculated>
         </Section>
