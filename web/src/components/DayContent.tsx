@@ -684,7 +684,7 @@ export async function DayContent({
             addRepGroupAction={addPlannedRepGroup}
             updateRepGroupAction={updatePlannedRepGroup}
             deleteRepGroupAction={deletePlannedRepGroup}
-            bands={dayBands.map((b) => ({ id: b.id, name: b.name }))}
+            bands={dayBands.map((b) => ({ id: b.id, name: b.name, calibration: b.calibration }))}
           />
             </div>
           )}

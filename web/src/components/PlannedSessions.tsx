@@ -14,6 +14,7 @@ import {
 import { formatDuration, formatKm } from "@/lib/format";
 import { plannedSignatureLabel, type PlannedRepGroup } from "@/lib/session-signature";
 import { RepGroupEditor, type RepGroupRow } from "@/components/RepGroupEditor";
+import type { Calibration } from "@/lib/treadmill";
 import { primaryButtonClass, fieldClass } from "@/components/ui/controls";
 
 /* Planerade pass för en dag — en ren översiktsvy av planerat vs. genomfört.
@@ -91,7 +92,7 @@ export function PlannedSessions({
 }: {
   planned: PlannedRow[];
   /** Mätta band att välja för ett löpbandspass. */
-  bands?: { id: string; name: string }[];
+  bands?: { id: string; name: string; calibration?: Calibration }[];
   updateAction: (formData: FormData) => void;
   deleteAction: (formData: FormData) => void;
   /** K1: repgrupper på ett enskilt planerat pass. */
@@ -327,6 +328,10 @@ export function PlannedSessions({
                 addAction={addRepGroupAction}
                 updateAction={updateRepGroupAction}
                 deleteAction={deleteRepGroupAction}
+                belt={(() => {
+                  const b = bands.find((x) => x.id === p.treadmill_id);
+                  return b?.calibration ? { name: b.name, calibration: b.calibration } : null;
+                })()}
               />
             </div>
           )}

@@ -17,6 +17,7 @@
  * personligt tröskelband. Kolumnerna finns i databasen för den dagen, men
  * ska inte visas som ett huvudspår förrän det finns ett facit att styra mot.
  */
+import { kmhToPace, paceToKmh, setKmhFor, type Calibration } from "@/lib/treadmill";
 
 import { fieldClass, smallButtonClass } from "@/components/ui/controls";
 
@@ -88,6 +89,20 @@ function RecoveryKindSelect({ defaultValue }: { defaultValue: string }) {
   );
 }
 
+/** Vad bandet ska ställas på för en grupps fart. */
+function BeltSetting({ calibration, pace }: { calibration: Calibration; pace: number }) {
+  const set = setKmhFor(calibration, paceToKmh(pace));
+  const s = Math.round(kmhToPace(set));
+  return (
+    <span
+      className="tabular self-center rounded-md bg-[var(--surface-raised)] px-2 py-1 text-xs font-semibold text-[var(--foreground)]"
+      title="Vad bandet ska ställas på för gruppens fart, enligt bandets mätning"
+    >
+      bandet {set.toFixed(1).replace(".", ",")} km/h · {Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}
+    </span>
+  );
+}
+
 export function RepGroupEditor({
   groups,
   parentIdField,
@@ -95,7 +110,11 @@ export function RepGroupEditor({
   addAction,
   updateAction,
   deleteAction,
+  belt = null,
 }: {
+  /** Passets mätta löpband (2026-11-30, begärt): varje grupps fart räknas
+   * om till vad bandet ska ställas på. */
+  belt?: { name: string; calibration: Calibration } | null;
   groups: RepGroupRow[];
   /** "planned_workout_id" i dagvyn, "template_item_id" i veckomallarna. */
   parentIdField: "planned_workout_id" | "template_item_id";
@@ -138,7 +157,11 @@ export function RepGroupEditor({
             <NumberField name="pace_min" defaultValue={pace.min} ariaLabel="Målfart, minuter per km" width="w-10" />
             <span className={smallLabel}>:</span>
             <NumberField name="pace_sek" defaultValue={pace.sek} ariaLabel="Målfart, sekunder per km" width="w-10" />
-            <span className={smallLabel}>/km, vila</span>
+            <span className={smallLabel}>/km</span>
+            {belt && g.target_pace_seconds_per_km ? (
+              <BeltSetting calibration={belt.calibration} pace={g.target_pace_seconds_per_km} />
+            ) : null}
+            <span className={smallLabel}>vila</span>
             <NumberField
               name="recovery_minutes"
               defaultValue={g.recovery_seconds != null ? g.recovery_seconds / 60 : ""}
