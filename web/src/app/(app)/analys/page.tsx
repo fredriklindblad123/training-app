@@ -53,6 +53,7 @@ import { type DayMark, type MarkRow } from "@/components/charts/AnalysisCharts";
 import { BlockChart } from "@/components/charts/BlockChart";
 import { strengthDatesFromDiary, type DiaryLogRow } from "@/lib/diary-strength";
 import { fetchEasyParts } from "@/lib/quality-split";
+import { planEasyShares } from "@/lib/plan-split";
 import {
   mainCategory,
   quoteFor,
@@ -281,7 +282,7 @@ export default async function AnalysPage({
       .order("start_time"),
     supabase
       .from("planned_workouts")
-      .select("id, scheduled_date, slot, workout_type, title, target_distance_meters, target_duration_seconds")
+      .select("id, scheduled_date, slot, workout_type, title, description, target_distance_meters, target_duration_seconds")
       .eq("user_id", userId)
       .gte("scheduled_date", block.start_date)
       .lte("scheduled_date", block.end_date),
@@ -438,12 +439,29 @@ export default async function AnalysPage({
       : graf === "minuter"
         ? p.workout_type === "strength" ? 0 : (p.target_duration_seconds ?? 0) / 60
         : p.workout_type === "cross_training" ? 0 : (p.target_distance_meters ?? 0) / 1000;
+  /* Planens kvalitetspass delade som utfallet (lib/plan-split.ts):
+     uppvärmning och nerjogg räknas som distans, resten som passets typ.
+     Antal pass delas inte — ett tröskelpass är ett pass. */
+  const easyShares = planEasyShares(planned as (PlannedWorkout & { description?: string | null })[]);
+  const planParts = (p: PlannedWorkout): { type: string; value: number }[] => {
+    const total = planValue(p);
+    const e = easyShares.get(p.id);
+    if (graf === "pass" || !e || total <= 0) return [{ type: p.workout_type, value: total }];
+    const totalKm = (p.target_distance_meters ?? 0) / 1000;
+    // Minuter: ur beskrivningen, annars samma andel som distansen.
+    const easy =
+      graf === "distans" ? e.km : e.minutes ?? (totalKm > 0 ? (total * e.km) / totalKm : 0);
+    return [
+      { type: p.workout_type, value: Math.max(0, total - easy) },
+      { type: "easy", value: Math.min(easy, total) },
+    ];
+  };
   const planDailyFor = (types: (t: string) => boolean) => {
     const out = Array.from({ length }, () => 0);
     for (const p of planned) {
       const i = dayIndex(p.scheduled_date, block.start_date);
-      if (i < 0 || i >= length || p.workout_type === "rest" || !types(p.workout_type)) continue;
-      out[i] += planValue(p);
+      if (i < 0 || i >= length || p.workout_type === "rest") continue;
+      for (const part of planParts(p)) if (types(part.type)) out[i] += part.value;
     }
     return out;
   };

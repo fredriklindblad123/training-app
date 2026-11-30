@@ -155,16 +155,6 @@ export function BlockChart({
         />
       )}
 
-      {/* Planen har bara hela passets distans och tid. I blocket är
-          uppvärmning och nerjogg i ett kvalitetspass flyttade till Distans
-          (lib/quality-split.ts) — samma passtyp betyder alltså inte samma
-          sak i de två kolumnerna. */}
-      {plan && chosen.length > 0 && chosen.some((t) => t === "Tröskel" || t === "Intervaller" || t === "Distans") && (
-        <p className="text-xs text-[var(--ink-3)]">
-          Planens tröskel- och intervallpass är hela passet, med uppvärmning och nerjogg. I blocket räknas
-          uppvärmning och nerjogg i de passen som distans.
-        </p>
-      )}
       <WeekTypeTable
         weeks={groups}
         weekRanges={weekRanges}
