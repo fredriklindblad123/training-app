@@ -461,7 +461,7 @@ export async function DayContent({
                           {p.title || typeLabel(p.workout_type)}
                         </span>
                       </span>
-                      {isTreadmillPass(`${p.title ?? ""} ${p.description ?? ""}`, dayPlannedBands.get(p.id as string)) && (
+                      {isTreadmillPass(`${p.title ?? ""} ${p.description ?? ""}`, dayPlannedBands.has(p.id as string)) && (
                         <span className="pl-4">
                           <TreadmillBadge bandName={dayBands.find((b) => b.id === dayPlannedBands.get(p.id as string))?.name} />
                         </span>
@@ -489,7 +489,8 @@ export async function DayContent({
                             plannedId={p.id as string}
                             targetPace={(p.target_pace_seconds_per_km as number | null) ?? null}
                             bands={dayBands}
-                            chosenId={dayPlannedBands.get(p.id as string) ?? null}
+                            chosenId={dayPlannedBands.get(p.id as string) || null}
+                            onTreadmill={dayPlannedBands.has(p.id as string)}
                             passText={`${p.title ?? ""} ${p.description ?? ""}`}
                           />
                         </div>
@@ -676,6 +677,7 @@ export async function DayContent({
             addRepGroupAction={addPlannedRepGroup}
             updateRepGroupAction={updatePlannedRepGroup}
             deleteRepGroupAction={deletePlannedRepGroup}
+            bands={dayBands.map((b) => ({ id: b.id, name: b.name }))}
           />
             </div>
           )}

@@ -5,8 +5,11 @@
 
 export const TREADMILL_TEXT = /löpband|\bband\b|treadmill/i;
 
-export function isTreadmillPass(text: string, bandId: string | null | undefined): boolean {
-  return !!bandId || TREADMILL_TEXT.test(text);
+/** `marked`: passet är markerat som löpbandspass (ett band valt eller
+ * underlaget satt till löpband). Utan markering räcker det att texten säger
+ * det. */
+export function isTreadmillPass(text: string, marked: boolean): boolean {
+  return marked || TREADMILL_TEXT.test(text);
 }
 
 export function TreadmillBadge({ bandName }: { bandName?: string | null }) {

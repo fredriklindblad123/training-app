@@ -144,9 +144,15 @@ export async function uploadTreadmillPhoto(formData: FormData): Promise<{ ok: tr
 export async function setPlannedTreadmill(
   plannedId: string,
   treadmillId: string | null,
+  /** Passet är markerat som löpbandspass och ska förbli det utan band. */
+  keepOnTreadmill = false,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const supabase = await createClient();
-  const { error } = await supabase.from("planned_workouts").update({ treadmill_id: treadmillId }).eq("id", plannedId);
+  // Ett valt band betyder löpband; "Inte på band" tar bort båda.
+  const { error } = await supabase
+    .from("planned_workouts")
+    .update({ treadmill_id: treadmillId, on_treadmill: treadmillId != null || keepOnTreadmill })
+    .eq("id", plannedId);
   if (error) {
     return {
       ok: false,

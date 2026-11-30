@@ -61,11 +61,16 @@ export async function loadBandOptions(supabase: Supabase): Promise<BandOption[]>
  * förut i stället för att frågan för hela dagen faller. */
 export async function loadPlannedTreadmills(supabase: Supabase, plannedIds: string[]): Promise<Map<string, string>> {
   if (plannedIds.length === 0) return new Map();
-  const { data, error } = await supabase.from("planned_workouts").select("id, treadmill_id").in("id", plannedIds);
+  // Nyckeln finns för varje löpbandspass; värdet är bandet, eller "" när
+  // passet går på band utan att ett mätt band valts (on_treadmill, 2026-11-30).
+  const { data, error } = await supabase
+    .from("planned_workouts")
+    .select("id, treadmill_id, on_treadmill")
+    .in("id", plannedIds);
   if (error) return new Map();
   return new Map(
-    ((data ?? []) as { id: string; treadmill_id: string | null }[])
-      .filter((r) => r.treadmill_id)
-      .map((r) => [r.id, r.treadmill_id!]),
+    ((data ?? []) as { id: string; treadmill_id: string | null; on_treadmill: boolean | null }[])
+      .filter((r) => r.treadmill_id || r.on_treadmill)
+      .map((r) => [r.id, r.treadmill_id ?? ""]),
   );
 }

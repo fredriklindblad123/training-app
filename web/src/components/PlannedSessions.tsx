@@ -33,6 +33,9 @@ export type PlannedRow = {
   target_distance_meters: number | null;
   target_duration_seconds: number | null;
   target_pace_seconds_per_km?: number | null;
+  /** Löpbandspass (2026-11-30), och vilket mätt band om ett valts. */
+  on_treadmill?: boolean | null;
+  treadmill_id?: string | null;
   training_factor: string | null;
   season_blocks?: { name: string } | null;
   /** K1: repgrupperna på passet. `?? []` överallt den här läses — en saknad
@@ -84,8 +87,11 @@ export function PlannedSessions({
   addRepGroupAction,
   updateRepGroupAction,
   deleteRepGroupAction,
+  bands = [],
 }: {
   planned: PlannedRow[];
+  /** Mätta band att välja för ett löpbandspass. */
+  bands?: { id: string; name: string }[];
   updateAction: (formData: FormData) => void;
   deleteAction: (formData: FormData) => void;
   /** K1: repgrupper på ett enskilt planerat pass. */
@@ -282,6 +288,25 @@ export function PlannedSessions({
               />
             </label>
             <TrainingFactorField defaultValue={p.training_factor} />
+            {/* Underlag (2026-11-30, begärt): ute eller löpband, och vilket
+                mätt band. Med ett band visas vad det ska ställas på för
+                passets fart, och fartkommentaren i Garmin räknas om. */}
+            <label className="flex flex-col gap-1 text-sm">
+              Underlag
+              <select
+                name="underlag"
+                defaultValue={p.treadmill_id ? `band:${p.treadmill_id}` : p.on_treadmill ? "lopband" : "ute"}
+                className={inputClass}
+              >
+                <option value="ute">Ute</option>
+                <option value="lopband">Löpband{bands.length ? ", inget mätt band" : ""}</option>
+                {bands.map((b) => (
+                  <option key={b.id} value={`band:${b.id}`}>
+                    Löpband · {b.name}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               type="submit"
               className={primaryButtonClass}

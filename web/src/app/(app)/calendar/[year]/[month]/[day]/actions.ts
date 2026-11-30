@@ -458,7 +458,19 @@ export async function updatePlannedWorkout(formData: FormData) {
     })
     .in("id", ids);
 
+  /* Underlag i en egen uppdatering: kolumnerna kom med senare migrationer,
+     och ett fel här ska inte stoppa resten av ändringen. */
+  const underlag = formData.get("underlag") as string | null;
+  if (underlag) {
+    const bandId = underlag.startsWith("band:") ? underlag.slice(5) : null;
+    await supabase
+      .from("planned_workouts")
+      .update({ on_treadmill: underlag !== "ute", treadmill_id: bandId })
+      .in("id", ids);
+  }
+
   revalidatePath("/calendar", "layout");
+  revalidatePath("/dashboard");
   // Planerade pass redigeras även från Blockplans dagsvy för flera
   // löpare (/blockplan/pass), som återanvänder just de här actions —
   // utan den här raden skulle en ändring där se ut att inte hända.

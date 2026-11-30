@@ -244,7 +244,7 @@ export function TodaySession({
                     <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ border: `2px solid ${workoutTypeColorVar(p.workout_type) ?? "var(--ink-3)"}` }} />
                     <span className="display text-[1.375rem] leading-tight font-bold text-[var(--foreground)]">{p.title ?? pLabel}</span>
                   </span>
-                  {isTreadmillPass(`${p.title ?? ""} ${p.description ?? ""}`, plannedBands[p.id]) && (
+                  {isTreadmillPass(`${p.title ?? ""} ${p.description ?? ""}`, p.id in plannedBands) && (
                     <TreadmillBadge bandName={bands.find((b) => b.id === plannedBands[p.id])?.name} />
                   )}
                   <span className="tabular text-[0.9375rem] text-[var(--ink-2)]">
@@ -330,7 +330,8 @@ export function TodaySession({
                 plannedId={plan!.id}
                 targetPace={plan!.target_pace_seconds_per_km ?? null}
                 bands={bands}
-                chosenId={plannedBands[plan!.id] ?? null}
+                chosenId={plannedBands[plan!.id] || null}
+                onTreadmill={plan!.id in plannedBands}
                 passText={`${plan!.title ?? ""} ${plan!.description ?? ""}`}
               />
             </div>
