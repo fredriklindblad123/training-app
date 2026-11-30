@@ -67,17 +67,28 @@ export function BlockChart({
   nowColor: string;
   cmpColor: string;
 }) {
-  const [type, setType] = useState<string | null>(null);
+  /* Flera passtyper kan väljas samtidigt (2026-11-30, begärt). Tomt val =
+     Alla. */
+  const [chosen, setChosen] = useState<string[]>([]);
   // Passtyper med något värde i något av de tre.
   const used = types.filter((t) => series.some((s) => (s.byType[t.label] ?? []).some((v) => v > 0)));
-  const pick = (s: BlockSeries) => (type == null ? s.daily : (s.byType[type] ?? []));
+  const shown = chosen.length === 0 ? used : used.filter((t) => chosen.includes(t.label));
+  const pick = (s: BlockSeries) => {
+    if (chosen.length === 0) return s.daily;
+    const out = new Array(s.daily.length).fill(0);
+    for (const t of chosen) (s.byType[t] ?? []).forEach((v, i) => (out[i] += v));
+    return out;
+  };
+  const type = chosen.length === 1 ? chosen[0] : null;
+  const toggle = (label: string) =>
+    setChosen((c) => (c.includes(label) ? c.filter((x) => x !== label) : [...c, label]));
   const now = series.find((s) => s.key === "now")!;
   const plan = series.find((s) => s.key === "plan");
   const cmp = series.find((s) => s.key === "cmp");
   const typeColor = type ? (used.find((t) => t.label === type)?.color ?? nowColor) : nowColor;
   const stack = (s: BlockSeries) =>
-    type == null && used.length > 1
-      ? used.map((t) => ({ label: t.label, color: t.color, values: sumWeeks(s.byType[t.label] ?? []) }))
+    shown.length > 1
+      ? shown.map((t) => ({ label: t.label, color: t.color, values: sumWeeks(s.byType[t.label] ?? []) }))
       : undefined;
   const nowWeeks = sumWeeks(pick(now));
   const groups = Array.from({ length: weeks }, (_, w) => `v${w + 1}`);
@@ -86,13 +97,13 @@ export function BlockChart({
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Passtyp i grafen och tabellen">
         {[{ label: "Alla", color: "" }, ...used].map((t) => {
-          const on = (t.label === "Alla" ? null : t.label) === type;
+          const on = t.label === "Alla" ? chosen.length === 0 : chosen.includes(t.label);
           return (
             <button
               key={t.label}
               type="button"
               aria-pressed={on}
-              onClick={() => setType(t.label === "Alla" ? null : t.label)}
+              onClick={() => (t.label === "Alla" ? setChosen([]) : toggle(t.label))}
               className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm ${
                 on ? "border-[var(--foreground)] font-semibold text-[var(--foreground)]" : "border-[var(--line)] text-[var(--ink-2)]"
               }`}
@@ -112,7 +123,7 @@ export function BlockChart({
           markRows={markRows}
           unit={unit}
           noTypeTable
-          ariaLabel={type ? `${ariaLabel}, ${type}` : ariaLabel}
+          ariaLabel={chosen.length ? `${ariaLabel}, ${chosen.join(", ")}` : ariaLabel}
           series={[
             ...(cmp
               ? [{ label: cmp.label, short: cmp.short, values: sumWeeks(pick(cmp)), color: cmpColor, style: "outline" as const, ...(stack(cmp) ? { stack: stack(cmp) } : {}) }]
@@ -132,7 +143,7 @@ export function BlockChart({
         <CumulativeLineChart
           days={days}
           unit={unit}
-          ariaLabel={type ? `${ariaLabel}, ${type}` : ariaLabel}
+          ariaLabel={chosen.length ? `${ariaLabel}, ${chosen.join(", ")}` : ariaLabel}
           defaultIndex={defaultDay}
           dayLabels={dayLabels}
           markRows={markRows}
@@ -148,11 +159,10 @@ export function BlockChart({
           uppvärmning och nerjogg i ett kvalitetspass flyttade till Distans
           (lib/quality-split.ts) — samma passtyp betyder alltså inte samma
           sak i de två kolumnerna. */}
-      {plan && type && (type === "Tröskel" || type === "Intervaller" || type === "Distans") && (
+      {plan && chosen.length > 0 && chosen.some((t) => t === "Tröskel" || t === "Intervaller" || t === "Distans") && (
         <p className="text-xs text-[var(--ink-3)]">
-          {type === "Distans"
-            ? "Blockets distans innehåller uppvärmning och nerjogg från tröskel- och intervallpassen. Planens distans gör det inte: där ligger de i kvalitetspassens hela distans."
-            : `Planens ${type.toLowerCase()} är hela passet, med uppvärmning och nerjogg. Blockets är bara själva ${type === "Tröskel" ? "tröskeldelen" : "intervallerna"}; uppvärmning och nerjogg räknas där som distans.`}
+          Planens tröskel- och intervallpass är hela passet, med uppvärmning och nerjogg. I blocket räknas
+          uppvärmning och nerjogg i de passen som distans.
         </p>
       )}
       <WeekTypeTable

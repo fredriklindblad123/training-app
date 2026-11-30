@@ -279,8 +279,9 @@ export function GroupedBarChart({
   markRows,
   noTypeTable = false,
 }: {
-  /** Ingen tabell per passtyp för vald vecka — sidan visar då en egen
-   * tabell vecka för vecka (WeekTypeTable). */
+  /** Ingen tabell per passtyp för vald vecka och inga passtyper i
+   * förklaringen — sidan visar då egna chips och en egen tabell vecka för
+   * vecka (BlockChart, WeekTypeTable). */
   noTypeTable?: boolean;
   /** Markeringsrader med en post per DAG (7 per grupp), ritas som remsor
    * under veckans staplar. */
@@ -348,6 +349,8 @@ export function GroupedBarChart({
           // Staplade serier: passtyperna en gång, och sedan serierna själva
           // (fylld mot ljus med kontur) så att man ser vilket år som är vilket.
           ...(() => {
+            // Passtyperna visas redan av sidans chips (BlockChart).
+            if (noTypeTable) return [];
             const seen = new Set<string>();
             const cats = series.flatMap((s) => s.stack ?? []).filter((seg) => {
               if (seen.has(seg.label)) return false;
