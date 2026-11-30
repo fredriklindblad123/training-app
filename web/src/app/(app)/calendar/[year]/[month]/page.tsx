@@ -28,6 +28,7 @@ import {
 } from "@/lib/plan-matching";
 import { PeriodStatTiles } from "@/components/PeriodStatTiles";
 import { PassMarker } from "@/components/PassMarker";
+import { pairPlanDone } from "@/lib/pair-plan";
 import { DiaryMarkers } from "@/components/DiaryMarkers";
 import { typeLabel, unmatchedCompetitions, COMPETED_BADGE_COLOR } from "@/lib/day-outcome";
 import { BlockBand, type BandBlock } from "@/components/BlockBand";
@@ -263,7 +264,17 @@ export default async function MonthPage({
           // Historik visar bara vad som faktiskt gjordes; framåt i tiden
           // (fram till och med idag, om inget redan är genomfört) visas i
           // stället vad som är planerat. Samma gräns som årsvyn (YearGrid).
-          const showPlanned = done.length === 0 && key >= todayKey && planned.length > 0;
+          // Idag och framåt visas det som återstår av planen, också när ett
+          // av dagens pass redan är gjort (2026-11-30): förut försvann
+          // kvällens pass ur rutan så fort morgonens var loggat. Samma
+          // parning som Idag (lib/pair-plan.ts).
+          const remaining =
+            key >= todayKey
+              ? pairPlanDone(planned, done, (p) => p.workout_type, (s) => s.category)
+                  .filter((r) => r.plan && !r.done && r.plan.workout_type !== "rest")
+                  .map((r) => r.plan!)
+              : [];
+          const showPlanned = remaining.length > 0;
 
           return (
             <Link
@@ -305,7 +316,7 @@ export default async function MonthPage({
               ))}
 
               {showPlanned &&
-                planned.map((p) => (
+                remaining.map((p) => (
                   <span
                     key={p.id}
                     className="flex items-center gap-1.5 text-[11px] text-[var(--ink-3)]"

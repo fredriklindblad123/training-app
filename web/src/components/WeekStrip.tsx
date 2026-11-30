@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { PassMarker } from "@/components/PassMarker";
+import { pairPlanDone } from "@/lib/pair-plan";
 import { SV_WEEKDAYS_SHORT } from "@/lib/calendar-utils";
 
 /* Veckan i en remsa, direkt under dagens pass.
@@ -26,6 +27,15 @@ export type WeekStripDay = {
   isToday: boolean;
   isPast: boolean;
 };
+
+/** Planerade pass som inte motsvaras av ett gjort pass samma dag — samma
+ * parning som kortet för dagens pass (lib/pair-plan.ts), så att remsan och
+ * kortet alltid säger samma sak. */
+function remainingPlanned(planned: string[], done: string[]): string[] {
+  return pairPlanDone(planned, done, (p) => p, (d) => d)
+    .filter((r) => r.plan != null && r.done == null && r.plan !== "rest")
+    .map((r) => r.plan as string);
+}
 
 export function WeekStrip({
   days,
@@ -74,9 +84,15 @@ export function WeekStrip({
 
       <div className="flex gap-1">
         {days.map((day, i) => {
-          // Bakåt i tiden: bara det som blev av. Framåt: planen.
-          const markers = day.done.length > 0 ? day.done : day.isPast ? [] : day.planned;
-          const isPlanned = day.done.length === 0 && markers.length > 0;
+          /* Bakåt i tiden: bara det som blev av. Idag och framåt: det som
+             blev av som prickar, och det som återstår av planen som ringar
+             (2026-11-30). Förut ersatte första gjorda passet hela planen, så
+             kvällens alternativträning försvann efter morgonlöpningen. */
+          const left = day.isPast ? [] : remainingPlanned(day.planned, day.done);
+          const markers = [
+            ...day.done.map((type) => ({ type, planned: false })),
+            ...left.map((type) => ({ type, planned: true })),
+          ];
 
           return (
             <span
@@ -96,8 +112,8 @@ export function WeekStrip({
               </span>
               {/* Fast höjd även när dagen är tom, så raden inte hoppar. */}
               <span className="flex h-3 items-center gap-0.5">
-                {markers.slice(0, 2).map((type, mi) => (
-                  <PassMarker key={`${day.date}-${mi}`} type={type} planned={isPlanned} />
+                {markers.slice(0, 3).map((m, mi) => (
+                  <PassMarker key={`${day.date}-${mi}`} type={m.type} planned={m.planned} />
                 ))}
               </span>
             </span>

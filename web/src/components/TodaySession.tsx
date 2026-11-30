@@ -239,7 +239,9 @@ export function TodaySession({
                 /* Inte genomfört (än): planen är huvudsaken. */
                 <div className="flex flex-col gap-1">
                   <span className="flex items-center gap-2">
-                    <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: workoutTypeColorVar(p.workout_type) ?? "var(--ink-3)" }} />
+                    {/* Ring, inte fylld prick: passet är inte gjort än
+                        (PassMarker, samma språk som veckoremsan). */}
+                    <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ border: `2px solid ${workoutTypeColorVar(p.workout_type) ?? "var(--ink-3)"}` }} />
                     <span className="display text-[1.375rem] leading-tight font-bold text-[var(--foreground)]">{p.title ?? pLabel}</span>
                   </span>
                   {isTreadmillPass(`${p.title ?? ""} ${p.description ?? ""}`, plannedBands[p.id]) && (

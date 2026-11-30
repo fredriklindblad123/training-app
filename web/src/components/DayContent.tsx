@@ -456,7 +456,7 @@ export async function DayContent({
                   ) : p ? (
                     <div className="flex flex-col gap-0.5">
                       <span className="flex items-center gap-2">
-                        <TypeDot type={p.workout_type} />
+                        <TypeDot type={p.workout_type} planned />
                         <span className="display text-lg leading-tight font-semibold text-[var(--foreground)]">
                           {p.title || typeLabel(p.workout_type)}
                         </span>
@@ -809,12 +809,13 @@ function typeLabel(type: string): string {
 /** Liten färgad prick i passets typfärg — samma "se typen utan att läsa
  * etiketten"-princip som veckovyns Marker, bara utan den ihåliga/fyllda
  * plan-mot-utfall-distinktionen (den finns redan i respektive sektion). */
-function TypeDot({ type }: { type: string | null }) {
-  const color = type ? workoutTypeColorVar(type) : null;
+/** Fylld prick = gjort, ring = planerat men inte gjort (PassMarker). */
+function TypeDot({ type, planned = false }: { type: string | null; planned?: boolean }) {
+  const color = (type ? workoutTypeColorVar(type) : null) ?? "#a1a1aa";
   return (
     <span
       className="inline-block h-2 w-2 shrink-0 rounded-full"
-      style={{ backgroundColor: color ?? "#a1a1aa" }}
+      style={planned ? { border: `1.5px solid ${color}` } : { backgroundColor: color }}
       aria-hidden="true"
     />
   );
