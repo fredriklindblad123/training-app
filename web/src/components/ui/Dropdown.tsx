@@ -27,8 +27,11 @@ export function Dropdown({
   width = "w-56",
   className = "",
   openUp = false,
+  pill = false,
   children,
 }: {
+  /** Rundad knapp med fylld bakgrund, för filter i en rad (Blocket). */
+  pill?: boolean;
   /** Vad knappen visar i hopfällt läge. Ska bära tillståndet — vilken sida
    * man är på, vilken löpare man tittar på — annars kostar hopfällningen
    * svaret som den öppna versionen gav gratis. */
@@ -54,7 +57,13 @@ export function Dropdown({
       {/* list-none räcker inte i Safari — den ritar sin triangel via
           ::-webkit-details-marker, som måste döljas separat. Utan det får man
           två pilar på iPhone: systemets och vår egen. */}
-      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md border border-[var(--line)] px-2.5 py-1.5 font-medium text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
+      <summary
+        className={`flex cursor-pointer list-none items-center gap-2 font-medium text-[var(--foreground)] [&::-webkit-details-marker]:hidden ${
+          pill
+            ? "min-h-9 rounded-full bg-[var(--surface-raised)] px-3.5 py-1.5"
+            : "rounded-md border border-[var(--line)] px-2.5 py-1.5"
+        }`}
+      >
         <span
           aria-hidden
           className="inline-block h-2 w-2 shrink-0 rotate-45 border-r-2 border-b-2 border-current transition-transform group-open:-rotate-135"

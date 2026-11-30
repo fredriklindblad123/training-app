@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PageHeader, Section } from "@/components/ui/Page";
 import { SegmentedSmall } from "@/components/ui/Segmented";
+import { Dropdown } from "@/components/ui/Dropdown";
 import { HowCalculated, Observations } from "@/components/ui/Explain";
 import { DataTable } from "@/components/ui/DataTable";
 import { ToneDots } from "@/components/ToneDots";
@@ -738,11 +739,15 @@ export default async function AnalysPage({
       {/* Sidans inställningar, samlade i toppen (2026-11-21): de styr både
           bokslutet, rutorna och graferna. Grafens egna val (mått, visning)
           sitter vid grafen. Varje rad fälls ut till sina alternativ. */}
-      <div className="overflow-hidden rounded-[14px] border border-[var(--line)] bg-[var(--surface)] text-sm">
-        {[
+      {/* Filtren för hela sidan, i en rad överst (2026-11-30, begärt): block,
+          jämförelse och passtyper. Varje knapp fäller ut sina val. Valen för
+          rutorna och grafen sitter vid dem. */}
+      <div className="flex flex-wrap items-center gap-2">
+        {([
           {
             key: "block",
             label: "Block",
+            short: nowName,
             value: `${block.name} · ${ongoing ? `dag ${daysSoFar} av ${length}` : `${Math.round(length / 7)} v`}`,
             body: (
               <div className="flex flex-col">
@@ -766,7 +771,8 @@ export default async function AnalysPage({
             ? [
                 {
                   key: "jmf",
-                  label: "Jämför med",
+                  label: "Mot",
+                  short: [comparison ? cmpName : null, hasPlan ? "planen" : null].filter(Boolean).join(" + ") || "inget",
                   value: comparison
                     ? `${comparison.name}${blockLength(comparison) < daysSoFar ? " (hela)" : ", samma dag"}${hasPlan ? " · och planen" : ""}`
                     : hasPlan
@@ -804,7 +810,8 @@ export default async function AnalysPage({
             : []),
           {
             key: "typer",
-            label: "Räkna med",
+            label: "Passtyper",
+            short: include.size === TYPE_OPTIONS.length ? "alla" : `${include.size} av ${TYPE_OPTIONS.length}`,
             value: include.size === TYPE_OPTIONS.length ? "alla passtyper" : `${include.size} av ${TYPE_OPTIONS.length} passtyper`,
             body: (
               <div className="flex flex-col gap-2">
@@ -840,52 +847,11 @@ export default async function AnalysPage({
               </div>
             ),
           },
-        ].map((row, i) => (
-          <details key={row.key} className={`group ${i > 0 ? "border-t border-[var(--line)]" : ""}`}>
-            <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-3.5 [&::-webkit-details-marker]:hidden">
-              <span className="flex min-w-0 flex-col">
-                <span className="text-xs text-[var(--ink-3)]">{row.label}</span>
-                <span className="truncate font-medium text-[var(--foreground)]">{row.value}</span>
-              </span>
-              <span aria-hidden className="text-[var(--ink-3)] transition-transform group-open:rotate-90">›</span>
-            </summary>
-            <div className="border-t border-[var(--line)] px-3.5 py-2">{row.body}</div>
-          </details>
+        ]).map((row) => (
+          <Dropdown key={row.key} pill width="w-80" label={<span><span className="font-normal text-[var(--ink-3)]">{row.label}: </span>{row.short}</span>}>
+            <div className="flex flex-col px-1">{row.body}</div>
+          </Dropdown>
         ))}
-        {/* Visningen, på samma ställe som urvalet (2026-11-30, begärt: "allt
-            på samma plats"). Summera styr rutorna; Graf och Visa grafen. */}
-        <div className="flex flex-col gap-2.5 border-t border-[var(--line)] px-3.5 py-3">
-          {[
-            {
-              label: "Summera",
-              options: [
-                { key: "tot", label: "Totalt", href: visaHref(false), active: !perWeek },
-                { key: "vecka", label: "Per vecka", href: visaHref(true), active: perWeek },
-              ],
-            },
-            {
-              label: "Graf",
-              options: (["minuter", "distans", "pass"] as const).map((g) => ({
-                key: g,
-                label: g === "minuter" ? "Tid" : GRAF_LABELS[g],
-                href: href({ graf: g }),
-                active: graf === g,
-              })),
-            },
-            {
-              label: "Visa",
-              options: [
-                { key: "vecka", label: "Vecka för vecka", href: href({ vy: "vecka" }), active: vy === "vecka" },
-                { key: "ack", label: "Ackumulerat", href: href({ vy: "ack" }), active: vy === "ack" },
-              ],
-            },
-          ].map((c) => (
-            <div key={c.label} className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-[var(--ink-3)]">{c.label}</span>
-              <SegmentedSmall label={c.label} options={c.options} />
-            </div>
-          ))}
-        </div>
       </div>
 
       {/* ===== Blockbokslut (C5, 2026-11-21) ===== */}
@@ -941,10 +907,18 @@ export default async function AnalysPage({
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-col gap-0.5">
-          <h2 className="display text-xl leading-tight font-semibold text-[var(--foreground)]">
-            {ongoing ? "Hittills i blocket" : "Hela blocket"}
-            {perWeek ? ", per vecka" : ""}
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="display text-xl leading-tight font-semibold text-[var(--foreground)]">
+              {ongoing ? "Hittills i blocket" : "Hela blocket"}
+            </h2>
+            <SegmentedSmall
+              label="Summera"
+              options={[
+                { key: "tot", label: "Totalt", href: visaHref(false), active: !perWeek },
+                { key: "vecka", label: "Per vecka", href: visaHref(true), active: perWeek },
+              ]}
+            />
+          </div>
           <p className="text-sm text-[var(--ink-2)]">
             Stort: {nowName}.
             {planT ? " Ring: planen." : ""}
@@ -1027,6 +1001,24 @@ export default async function AnalysPage({
           <h2 className="display text-xl leading-tight font-semibold text-[var(--foreground)]">
             {GRAF_LABELS[graf]} {vy === "vecka" ? "vecka för vecka" : "ackumulerat"}
           </h2>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <SegmentedSmall
+              label="Mått"
+              options={(["minuter", "distans", "pass"] as const).map((g) => ({
+                key: g,
+                label: g === "minuter" ? "Tid" : GRAF_LABELS[g],
+                href: href({ graf: g }),
+                active: graf === g,
+              }))}
+            />
+            <SegmentedSmall
+              label="Visa"
+              options={[
+                { key: "vecka", label: "Vecka för vecka", href: href({ vy: "vecka" }), active: vy === "vecka" },
+                { key: "ack", label: "Ackumulerat", href: href({ vy: "ack" }), active: vy === "ack" },
+              ]}
+            />
+          </div>
           <p className="mt-1 max-w-3xl text-sm text-[var(--ink-2)]">
             {`${graf === "minuter" ? "Träningstiden" : graf === "distans" ? "Sträckan" : "Antal pass"} för de valda passtyperna${
               vy === "vecka" ? ", per blockvecka" : ", dag för dag i blocket"
