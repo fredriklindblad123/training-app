@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { BeltCounter, MIN_TEST_SECONDS } from "@/components/BeltCounter";
 import { buttonClass, fieldClass, primaryButtonClass } from "@/components/ui/controls";
@@ -17,6 +17,7 @@ import {
 } from "@/lib/treadmill";
 import { saveCalibration, saveLoadedCheck, uploadTreadmillPhoto } from "@/app/(app)/lopband/actions";
 import { resizeImage } from "@/lib/resize-image";
+import { PhotoPicker } from "@/components/BandPhoto";
 
 /* Mätningen av ett löpband, steg för steg (2026-11-28). Se lib/treadmill.ts
  * för räkningen och BeltCounter för själva varvräkningen.
@@ -69,6 +70,7 @@ type Mode =
 
 export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: () => void }) {
   const [photo, setPhoto] = useState<File | null>(null);
+  const photoUrl = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
   const router = useRouter();
   const [name, setName] = useState(mode.kind === "new" ? "" : mode.name);
   const [lengthText, setLengthText] = useState(mode.kind === "new" ? "" : String(mode.beltLengthCm));
@@ -174,15 +176,16 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
             Bandets längd runt, i centimeter
             <input value={lengthText} onChange={(e) => setLengthText(e.target.value)} inputMode="decimal" placeholder="305" className={`${fieldClass} w-32`} />
           </label>
-          <label className="flex flex-col gap-1 text-sm">
+          <div className="flex flex-col gap-1.5 text-sm">
             Bild på bandet, så att det syns vilket band det är
-            <input
-              type="file"
-              accept="image/*"
-              onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
-              className="text-sm text-[var(--ink-2)] file:mr-3 file:rounded-md file:border file:border-[var(--line)] file:bg-transparent file:px-3 file:py-1 file:text-sm file:text-[var(--ink-2)]"
-            />
-          </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <PhotoPicker onPick={setPhoto} hasPhoto={photo != null} />
+              {photoUrl && (
+                // eslint-disable-next-line @next/next/no-img-element -- lokal förhandsvisning
+                <img src={photoUrl} alt="Vald bild på bandet" className="h-16 w-24 rounded-md object-cover" />
+              )}
+            </div>
+          </div>
           <details className="text-sm text-[var(--ink-2)]">
             <summary className="cursor-pointer">Så mäter du bandet</summary>
             <ol className="mt-2 flex list-decimal flex-col gap-1 pl-5">
