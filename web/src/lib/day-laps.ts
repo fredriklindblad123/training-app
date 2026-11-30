@@ -72,11 +72,17 @@ function lactateFor(activityId: string, tests: LactateTest[]): LapActivity["lact
   const t = tests.find((x) => x.kind === "pass" && x.activity?.id === activityId);
   if (!t) return null;
   const byRep: NonNullable<LapActivity["lactate"]>["byRep"] = {};
+  const bySplit: NonNullable<LapActivity["lactate"]>["bySplit"] = {};
   for (const s of t.samples) {
+    const v = { mmol: s.lactateMmol, rpe: s.rpe, speedKmh: s.speedKmh, heartRate: s.heartRate };
+    if (s.splitIndex != null) {
+      bySplit[s.splitIndex] = v;
+      continue;
+    }
     const m = s.label?.match(/^Rep (\d+)$/);
-    if (m) byRep[Number(m[1])] = { mmol: s.lactateMmol, rpe: s.rpe, speedKmh: s.speedKmh, heartRate: s.heartRate };
+    if (m) byRep[Number(m[1])] = v;
   }
-  return { surface: t.surface, analyzer: t.analyzer, byRep };
+  return { surface: t.surface, analyzer: t.analyzer, bySplit, byRep };
 }
 
 /** Hämtar och bygger dagens varvtabell (för Idag). */

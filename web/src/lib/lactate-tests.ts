@@ -33,11 +33,17 @@ export type LactateSample = {
   seq: number;
   label: string | null;
   offsetSeconds: number | null;
+  /** Testledarens egna värden (null = inget angett). */
   speedKmh: number | null;
   beltSpeedKmh: number | null;
   heartRate: number | null;
   lactateMmol: number;
   rpe: number | null;
+  /** Klockans varv som sticket hör till, och klockans värden för det när
+   * testet sparades (migrationen 20261130140000). */
+  splitIndex: number | null;
+  garminSpeedKmh: number | null;
+  garminHeartRate: number | null;
 };
 
 export type LactateTest = {
@@ -84,6 +90,9 @@ type TestRow = {
     heart_rate: number | null;
     lactate_mmol: number | string;
     rpe: number | null;
+    split_index: number | null;
+    garmin_speed_kmh: number | string | null;
+    garmin_heart_rate: number | null;
   }[];
 };
 
@@ -96,7 +105,7 @@ export async function loadLactateTests(
   const { data, error } = await supabase
     .from("lactate_tests")
     .select(
-      "id, tested_on, kind, surface, incline_pct, analyzer, zone_set_id, lt1_hr, lt1_speed_kmh, lt2_hr, lt2_speed_kmh, note, treadmills(name), activities(id, name), lactate_samples(seq, label, offset_seconds, speed_kmh, belt_speed_kmh, heart_rate, lactate_mmol, rpe)",
+      "id, tested_on, kind, surface, incline_pct, analyzer, zone_set_id, lt1_hr, lt1_speed_kmh, lt2_hr, lt2_speed_kmh, note, treadmills(name), activities(id, name), lactate_samples(seq, label, offset_seconds, speed_kmh, belt_speed_kmh, heart_rate, lactate_mmol, rpe, split_index, garmin_speed_kmh, garmin_heart_rate)",
     )
     .eq("user_id", userId)
     .order("tested_on", { ascending: false })
@@ -128,6 +137,9 @@ export async function loadLactateTests(
         heartRate: s.heart_rate,
         lactateMmol: Number(s.lactate_mmol),
         rpe: s.rpe,
+        splitIndex: s.split_index,
+        garminSpeedKmh: n(s.garmin_speed_kmh),
+        garminHeartRate: s.garmin_heart_rate,
       })),
   }));
 }
@@ -177,6 +189,9 @@ export function legacyStepTest(zoneSet: LabZoneSet, steps: LactateTestStep[]): L
         heartRate: s.heartRate,
         lactateMmol: s.lactateMmol!,
         rpe: s.rpe,
+        splitIndex: null,
+        garminSpeedKmh: null,
+        garminHeartRate: null,
       })),
   };
 }

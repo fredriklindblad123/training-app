@@ -94,12 +94,20 @@ export function LactateTestCard({
               <tr key={s.seq} className="border-t border-[var(--line)]">
                 <td className="py-1.5 pr-3 text-[var(--ink-2)]">{s.label ?? `${s.seq + 1}`}</td>
                 <td className="py-1.5 pr-3">
-                  {s.speedKmh != null ? `${paceOf(s.speedKmh)}/km` : "–"}
+                  {/* Testledarens fart om den angetts, annars klockans
+                      (ögonblicksbilden från när testet sparades). */}
+                  {s.speedKmh != null
+                    ? `${paceOf(s.speedKmh)}/km`
+                    : s.garminSpeedKmh != null
+                      ? <span className="text-[var(--ink-3)]">{paceOf(s.garminSpeedKmh)}/km</span>
+                      : "–"}
                   {s.beltSpeedKmh != null && (
                     <span className="block text-xs text-[var(--ink-3)]">bandet {paceOf(s.beltSpeedKmh)}</span>
                   )}
                 </td>
-                <td className="py-1.5 pr-3">{s.heartRate ?? "–"}</td>
+                <td className="py-1.5 pr-3">
+                  {s.heartRate ?? (s.garminHeartRate != null ? <span className="text-[var(--ink-3)]">{s.garminHeartRate}</span> : "–")}
+                </td>
                 <td className="py-1.5 pr-3 font-semibold text-[var(--foreground)]">{mmol(s.lactateMmol)}</td>
                 {hasRpe && <td className="py-1.5">{s.rpe ?? "–"}</td>}
               </tr>
@@ -108,6 +116,11 @@ export function LactateTestCard({
         </table>
       )}
 
+      {test.samples.some((s) => s.garminSpeedKmh != null || s.garminHeartRate != null) && (
+        <p className="text-xs text-[var(--ink-3)]">
+          Fart och puls i svart är testledarens egna, i grått klockans för samma rep.
+        </p>
+      )}
       {hasBelt && (
         <p className="text-xs text-[var(--ink-3)]">
           Farten är verklig fart, omräknad med bandet {test.treadmillName ?? ""}s mätning.

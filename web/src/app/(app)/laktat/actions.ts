@@ -143,7 +143,19 @@ export async function deleteLactateTest(formData: FormData) {
 /* Laktat från ett pass, inmatat i varvtabellen (2026-11-30, begärt). Ett
  * test per aktivitet: en ny inmatning ersätter den förra. Raderna märks
  * "Rep n" efter repnumret i tabellen, så att de hamnar på rätt rad igen. */
-export type LapLactateRow = { rep: number; speedKmh: number | null; heartRate: number | null; lactateMmol: number; rpe: number | null };
+export type LapLactateRow = {
+  rep: number;
+  /** Klockans varv (merged_splits) och dess värden — en ögonblicksbild. */
+  splitIndex: number;
+  garminSpeedKmh: number | null;
+  garminHeartRate: number | null;
+  garminDurationSeconds: number | null;
+  /** Testledarens egna värden; null = inget angett. */
+  speedKmh: number | null;
+  heartRate: number | null;
+  lactateMmol: number;
+  rpe: number | null;
+};
 
 export async function saveLapLactate(input: {
   activityId: string;
@@ -195,6 +207,10 @@ export async function saveLapLactate(input: {
       user_id: act.user_id,
       seq: i,
       label: `Rep ${r.rep}`,
+      split_index: r.splitIndex,
+      garmin_speed_kmh: r.garminSpeedKmh != null ? Math.round(r.garminSpeedKmh * 100) / 100 : null,
+      garmin_heart_rate: r.garminHeartRate,
+      garmin_duration_seconds: r.garminDurationSeconds,
       speed_kmh: r.speedKmh,
       heart_rate: r.heartRate,
       lactate_mmol: r.lactateMmol,

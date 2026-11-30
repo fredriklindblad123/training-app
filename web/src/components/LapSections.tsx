@@ -41,7 +41,9 @@ export type LapActivity = {
   lactate?: {
     surface: string;
     analyzer: string;
-    byRep: Record<number, { mmol: number; rpe: number | null; speedKmh: number | null; heartRate: number | null }>;
+    /** Per klockans varv (split_index); äldre stick utan varv per repnummer. */
+    bySplit: Record<number, LapLactateValue>;
+    byRep: Record<number, LapLactateValue>;
   } | null;
 };
 
@@ -53,6 +55,9 @@ function paceText(meters: number, seconds: number): string {
   // En vila där man stått still ger fart som 57:57/km — ett tal utan mening.
   return p <= 900 ? formatPace(p) : "–";
 }
+
+/** Testledarens värden för ett stick. speedKmh/heartRate = egna, null = inget angett. */
+export type LapLactateValue = { mmol: number; rpe: number | null; speedKmh: number | null; heartRate: number | null };
 
 type RowInfo = { s: MergedSplitRow; edge: string | null; repNr: number; hrEnd: number | null };
 
@@ -98,6 +103,12 @@ export function LapSections({ activities, floor }: { activities: LapActivity[]; 
         const info = analyze(a, floor);
         const lac = a.lactate ?? null;
         const reps = info.filter((r) => !r.s.is_rest && !r.edge);
+        const valueFor = (r: RowInfo) => lac?.bySplit[r.s.split_index] ?? lac?.byRep[r.repNr];
+        // Kolumnen "Testet" bara när testledaren angett egen fart eller puls.
+        const manual = reps.some((r) => {
+          const v = valueFor(r);
+          return v != null && (v.speedKmh != null || v.heartRate != null);
+        });
         return (
           <div key={a.id} className="flex flex-col gap-1.5 text-sm">
             <span className="font-medium text-[var(--foreground)]">
@@ -122,6 +133,7 @@ export function LapSections({ activities, floor }: { activities: LapActivity[]; 
                     <th className={th}>Fart</th>
                     <th className={th}>Snittpuls</th>
                     <th className={lac ? th : "font-normal"}>Slutpuls</th>
+                    {manual && <th className={th}>Testet</th>}
                     {lac && <th className={th}>Laktat</th>}
                     {lac && <th className="font-normal">Borg</th>}
                   </tr>
@@ -140,7 +152,7 @@ export function LapSections({ activities, floor }: { activities: LapActivity[]; 
                     info.map(({ s, edge, repNr, hrEnd }) => {
                       const dist = s.distance_meters ?? 0;
                       const dur = s.duration_seconds ?? 0;
-                      const l = !s.is_rest && !edge ? lac?.byRep[repNr] : undefined;
+                      const l = !s.is_rest && !edge ? valueFor({ s, edge, repNr, hrEnd }) : undefined;
                       return (
                         <tr
                           key={s.split_index}
@@ -154,6 +166,15 @@ export function LapSections({ activities, floor }: { activities: LapActivity[]; 
                           <td className={`${lac ? "pr-3" : ""} ${hrEnd != null ? "font-semibold text-[var(--foreground)]" : ""}`}>
                             {hrEnd ?? "–"}
                           </td>
+                          {manual && (
+                            <td className="pr-3 whitespace-nowrap">
+                              {l && (l.speedKmh != null || l.heartRate != null)
+                                ? [l.speedKmh != null ? paceText(1000, 3600 / l.speedKmh).replace(" /km", "") : null, l.heartRate]
+                                    .filter((x) => x != null)
+                                    .join(" · ")
+                                : ""}
+                            </td>
+                          )}
                           {lac && (
                             <td className={`pr-3 ${l ? "font-semibold text-[var(--foreground)]" : ""}`}>
                               {l ? mmol(l.mmol) : ""}
@@ -170,6 +191,7 @@ export function LapSections({ activities, floor }: { activities: LapActivity[]; 
             {lac && (
               <p className="text-xs text-[var(--ink-3)]">
                 Laktat i mmol/l, {lac.analyzer}. Borg är självskattad.
+                {manual ? " Testet: fart och puls som testledaren angav; övriga kolumner är klockans." : ""}
               </p>
             )}
             {reps.length > 0 && (
@@ -181,11 +203,15 @@ export function LapSections({ activities, floor }: { activities: LapActivity[]; 
                 reps={reps.map((r) => {
                   const d = r.s.distance_meters ?? 0;
                   const t = r.s.duration_seconds ?? 0;
-                  const x = lac?.byRep[r.repNr];
+                  const x = valueFor(r);
                   return {
                     rep: r.repNr,
-                    pace: x?.speedKmh ? 3600 / x.speedKmh : d > 0 && t > 0 ? t / (d / 1000) : null,
-                    hrEnd: x?.heartRate ?? r.hrEnd,
+                    splitIndex: r.s.split_index,
+                    garminPace: d > 0 && t > 0 ? t / (d / 1000) : null,
+                    garminHr: r.hrEnd,
+                    garminDuration: t || null,
+                    pace: x?.speedKmh ? 3600 / x.speedKmh : null,
+                    hr: x?.heartRate ?? null,
                     lactate: x?.mmol ?? null,
                     rpe: x?.rpe ?? null,
                   };
