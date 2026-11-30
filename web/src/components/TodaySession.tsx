@@ -54,6 +54,8 @@ export type TodayDone = {
   id: string;
   category: string;
   name: string | null;
+  /** Starttid, "17:23". */
+  startTime?: string | null;
   /** Löparens kommentarer på passet i Garmin Connect. */
   comments?: string[];
   distanceMeters: number;
@@ -212,6 +214,15 @@ export function TodaySession({
                     <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: isActivityCategory(d.category) ? categoryColorVar(d.category) : "var(--ink-3)" }} />
                     <span className="display text-[1.375rem] leading-tight font-bold text-[var(--foreground)]">{dLabel}</span>
                   </span>
+                  {/* Vad som faktiskt gjordes, som i dagvyn (2026-11-30): utan
+                      namnet syntes bara kategorin, och en gjord alternativ-
+                      träning ("Inomhuscykling") såg ut som bara planen. */}
+                  {d.name && d.name.trim().toLowerCase() !== (dLabel ?? "").toLowerCase() && (
+                    <span className="pl-[1.125rem] text-sm text-[var(--ink-2)]">
+                      {d.name.trim()}
+                      {d.startTime ? ` · kl ${d.startTime}` : ""}
+                    </span>
+                  )}
                   {/* Med plan mot utfall står distans och tid redan i rutorna. */}
                   {!gap && (
                     <span className="tabular text-[0.9375rem] text-[var(--ink-2)]">

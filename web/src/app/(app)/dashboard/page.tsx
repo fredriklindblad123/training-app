@@ -548,6 +548,9 @@ export default async function DashboardPage({
           id: s.id,
           category: s.category,
           name: s.dominantActivity.name,
+          startTime: s.dominantActivity.start_time
+            ? new Date(s.dominantActivity.start_time).toLocaleTimeString("sv-SE", { timeZone: "Europe/Stockholm", hour: "2-digit", minute: "2-digit" })
+            : null,
           comments: sessionComments(s),
           distanceMeters: s.distanceMeters,
           durationSeconds: s.durationSeconds,
