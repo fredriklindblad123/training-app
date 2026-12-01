@@ -15,7 +15,7 @@ import {
   revolutionsProblem,
   type CalibrationPoint,
 } from "@/lib/treadmill";
-import { saveCalibration, saveLoadedCheck, uploadTreadmillPhoto } from "@/app/(app)/lopband/actions";
+import { createTreadmill, saveCalibration, saveLoadedCheck, uploadTreadmillPhoto } from "@/app/(app)/lopband/actions";
 import { resizeImage } from "@/lib/resize-image";
 import { PhotoPicker } from "@/components/BandPhoto";
 
@@ -95,7 +95,33 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
   const [pending, start] = useTransition();
   const measured = points.filter((p): p is CalibrationPoint => p != null);
   const fit = fitCalibration(measured);
-  const ready = lengthOk && secondsOk && (mode.kind !== "new" || name.trim() !== "");
+  // Ett nytt band sparas först (Spara bandet), sedan mäts farterna.
+  const ready = lengthOk && secondsOk && (mode.kind !== "new" || treadmillId != null);
+  const [bandMsg, setBandMsg] = useState<string | null>(null);
+
+  function saveBand() {
+    setError(null);
+    start(async () => {
+      const res = await createTreadmill({ name, beltLengthCm: length });
+      if (!res.ok) return setError(res.error);
+      setTreadmillId(res.id);
+      let msg = "Bandet är sparat. Mät farterna nu eller senare.";
+      if (photo) {
+        try {
+          const blob = await resizeImage(photo);
+          const fd = new FormData();
+          fd.set("treadmill_id", res.id);
+          fd.set("photo", new File([blob], "band.jpg", { type: "image/jpeg" }));
+          const up = await uploadTreadmillPhoto(fd);
+          if (!up.ok) msg = `Bandet är sparat, men inte bilden: ${up.error}`;
+        } catch {
+          msg = "Bandet är sparat, men bilden gick inte att läsa.";
+        }
+      }
+      setBandMsg(msg);
+      router.refresh();
+    });
+  }
   const locked = measured.length > 0; // enheten byts inte mitt i en mätning
 
   /* Sparar automatiskt: kontrollen med löpare direkt, kalibreringen när
@@ -119,19 +145,6 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
         points: done,
       });
       if (!res.ok) return setError(res.error);
-      // Bilden på ett nytt band laddas upp när bandet finns.
-      if (!treadmillId && photo) {
-        try {
-          const blob = await resizeImage(photo);
-          const fd = new FormData();
-          fd.set("treadmill_id", res.treadmillId);
-          fd.set("photo", new File([blob], "band.jpg", { type: "image/jpeg" }));
-          const up = await uploadTreadmillPhoto(fd);
-          if (!up.ok) setError(`Mätningen är sparad, men inte bilden: ${up.error}`);
-        } catch {
-          setError("Mätningen är sparad, men bilden gick inte att läsa.");
-        }
-      }
       setTreadmillId(res.treadmillId);
       setCalibrationId(res.calibrationId);
       setSaved("Sparat.");
@@ -186,6 +199,19 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
               )}
             </div>
           </div>
+          {treadmillId == null ? (
+            <button
+              type="button"
+              className={`${primaryButtonClass} self-start`}
+              disabled={pending || !name.trim() || !lengthOk}
+              style={{ opacity: pending || !name.trim() || !lengthOk ? 0.4 : 1 }}
+              onClick={saveBand}
+            >
+              {pending ? "Sparar…" : "Spara bandet"}
+            </button>
+          ) : (
+            <p className="text-sm text-[var(--foreground)]">{bandMsg}</p>
+          )}
           <details className="text-sm text-[var(--ink-2)]">
             <summary className="cursor-pointer">Så mäter du bandet</summary>
             <ol className="mt-2 flex list-decimal flex-col gap-1 pl-5">
@@ -247,8 +273,8 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
                 {secondsOk ? "Testet slutar och sparas av sig självt när tiden är ute." : `Minst ${MIN_TEST_SECONDS} sekunder.`}
               </span>
             </label>
-            {mode.kind === "new" && (!lengthOk || !name.trim()) && (
-              <p className="text-xs text-[var(--ink-3)]">Fyll i bandets namn och längd först.</p>
+            {mode.kind === "new" && treadmillId == null && (
+              <p className="text-xs text-[var(--ink-3)]">Spara bandet först, så kan farterna mätas.</p>
             )}
           </div>
         )}
@@ -339,8 +365,8 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
       {pending && <p className="text-sm text-[var(--ink-2)]">Sparar…</p>}
       {saved && !pending && <p className="text-sm text-[var(--foreground)]">{saved}</p>}
       {measuring == null && (
-        <button type="button" className={saved ? primaryButtonClass : buttonClass} onClick={onClose}>
-          {saved ? "Klar" : "Avbryt"}
+        <button type="button" className={saved || (mode.kind === "new" && treadmillId) ? primaryButtonClass : buttonClass} onClick={onClose}>
+          {saved || (mode.kind === "new" && treadmillId) ? "Klar" : "Avbryt"}
         </button>
       )}
     </div>

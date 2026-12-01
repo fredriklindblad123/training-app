@@ -117,7 +117,7 @@ export function TreadmillPanel({ bands, isCoach }: { bands: BandView[]; isCoach:
             )}
             <div className="flex flex-wrap gap-2">
               <button type="button" className={smallButtonClass} onClick={() => setOpen({ kind: "again", band: b })}>
-                Mät igen
+                {b.calibration ? "Mät igen" : "Mät"}
               </button>
               {b.calibration?.mine && (
                 <button type="button" className={smallButtonClass} onClick={() => setOpen({ kind: "loaded", band: b })}>

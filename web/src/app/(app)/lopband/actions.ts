@@ -104,6 +104,8 @@ export async function saveLoadedCheck(input: { calibrationId: string; point: Cal
 export async function deleteTreadmill(id: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const supabase = await createClient();
   if (!id) return { ok: false, error: "Inget band." };
+  // Bilden först: den följer inte med när raden tas bort.
+  const { data: band } = await supabase.from("treadmills").select("photo_path").eq("id", id).maybeSingle();
   // .select() för att se om raden faktiskt togs bort: RLS nekar tyst, och
   // utan kontrollen hände ingenting synligt när en annan än skaparen tryckte.
   const { data, error } = await supabase.from("treadmills").delete().eq("id", id).select("id");
@@ -114,6 +116,7 @@ export async function deleteTreadmill(id: string): Promise<{ ok: true } | { ok: 
         "Databasen lät inte dig ta bort bandet. Tränare får ta bort band först när migrationen 20261129180000_treadmills_coach_manage.sql är körd.",
     };
   }
+  if (band?.photo_path) await supabase.storage.from("treadmill-photos").remove([band.photo_path as string]);
   revalidatePath("/lopband");
   revalidatePath("/dashboard");
   return { ok: true };
@@ -164,4 +167,25 @@ export async function setPlannedTreadmill(
   revalidatePath("/dashboard");
   revalidatePath("/calendar", "layout");
   return { ok: true };
+}
+
+/** Sparar bara bandet (namn och längd), utan mätning (2026-12-01). Förut
+ * sparades ett nytt band först när tre farter var mätta; ett band som lagts
+ * in med namn, längd och bild men inte mätts försvann utan att det syntes. */
+export async function createTreadmill(input: {
+  name: string;
+  beltLengthCm: number;
+}): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  const supabase = await createClient();
+  const name = input.name.trim();
+  if (!name) return { ok: false, error: "Ge bandet ett namn." };
+  if (!(input.beltLengthCm >= 100 && input.beltLengthCm <= 1000)) return { ok: false, error: "Bandets längd ser inte rätt ut." };
+  const { data, error } = await supabase
+    .from("treadmills")
+    .insert({ name, belt_length_cm: input.beltLengthCm })
+    .select("id")
+    .single();
+  if (error || !data) return { ok: false, error: "Kunde inte spara bandet." };
+  revalidatePath("/lopband");
+  return { ok: true, id: data.id as string };
 }
