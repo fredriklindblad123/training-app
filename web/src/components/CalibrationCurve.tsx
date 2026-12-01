@@ -35,6 +35,12 @@ export function CalibrationCurve({ calibration, points }: { calibration: Calibra
     yMin = Math.floor(mid - 3);
     yMax = Math.ceil(mid + 3);
   }
+  // Plats under prickarna för siffrorna (bandet → mätt).
+  if (pts.length > 0) {
+    const lowest = Math.min(...pts.map((p) => p[1]));
+    const need = (yMax - yMin) * 0.45;
+    if (lowest - yMin < need) yMin = Math.floor(lowest - need);
+  }
   const x = (k: number) => PAD.l + ((k - X_MIN) / (X_MAX - X_MIN)) * (W - PAD.l - PAD.r);
   const y = (d: number) => PAD.t + ((yMax - d) / (yMax - yMin)) * (H - PAD.t - PAD.b);
   // Högst sex rader: steget väljs efter hur stort spannet är.
@@ -83,10 +89,36 @@ export function CalibrationCurve({ calibration, points }: { calibration: Calibra
         {pts.map(([k, d], i) => (
           <circle key={i} cx={x(k)} cy={y(d)} r={4.5} fill="var(--foreground)" stroke="var(--surface)" strokeWidth={2} />
         ))}
+        {/* Vad bandet visade och vad mätningen gav, vid varje prick
+            (2026-12-01, begärt). Under pricken, där linjen inte går. */}
+        {points.map((p, i) => {
+          const cx = x(p.setKmh);
+          const cy = y(pts[i][1]);
+          const anchor = cx > W - PAD.r - 30 ? "end" : cx < PAD.l + 30 ? "start" : "middle";
+          return (
+            <text
+              key={i}
+              x={cx}
+              y={cy + 15}
+              textAnchor={anchor}
+              fontSize={8.5}
+              className="tabular"
+              fill="currentColor"
+              stroke="var(--surface)"
+              strokeWidth={3}
+              paintOrder="stroke"
+            >
+              <tspan x={cx}>bandet {fmtPace(p.setKmh)}</tspan>
+              <tspan x={cx} dy={10} fill="var(--foreground)" fontWeight={600}>
+                mätt {fmtPace(p.actualKmh)}
+              </tspan>
+            </text>
+          );
+        })}
       </svg>
       <figcaption className="text-xs text-[var(--ink-3)]">
-        Bandets fart per km längs botten. Uppåt: så många sekunder per km långsammare går bandet än det visar. Prickarna
-        är de uppmätta farterna; streckat är linjen förlängd utanför dem.
+        Bandets fart per km längs botten. Uppåt: så många sekunder per km långsammare går bandet än det visar. Vid varje
+        prick: vad bandet visade och vad mätningen gav. Streckat är linjen förlängd utanför de uppmätta farterna.
       </figcaption>
     </figure>
   );
