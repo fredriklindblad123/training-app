@@ -137,7 +137,9 @@ export type CalibrationPoint = {
   actualKmh: number;
   revs: number;
   seconds: number;
-  method: "kamera" | "knack";
+  /** Hur varven räknades: kameran, knackningar, eller egna siffror (varv
+   * och sekunder, till exempel med stoppur). */
+  method: "kamera" | "knack" | "egen";
 };
 
 export type Calibration = {

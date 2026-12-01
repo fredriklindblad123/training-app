@@ -103,7 +103,10 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
   const lengthOk = length >= 100 && length <= 1000;
   const single = mode.kind === "loaded";
   const [unit, setUnit] = useState<Unit>(draft?.unit ?? "pace");
-  const [method, setMethod] = useState<"kamera" | "knack">("kamera");
+  const [method, setMethod] = useState<"kamera" | "knack" | "egen">("kamera");
+  // Egna siffror (2026-12-01, begärt): varv och sekunder skrivs in för hand.
+  const [ownRevs, setOwnRevs] = useState("");
+  const [ownSecs, setOwnSecs] = useState("");
   const [topText, setTopText] = useState<string | null>(draft?.topText ?? null);
   const top = topText != null ? parseBeltSpeed(topText) : null;
   const base = targetsFor(unit);
@@ -211,7 +214,11 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
       setError(`${problem ?? "Varven gick inte att räkna ut."} Mät ${shown(setKmh, unit)} igen.`);
       return;
     }
-    const actual = kmhFrom(length, r.period);
+    addPoint(i, kmhFrom(length, r.period), r.revs, r.seconds, m);
+  }
+
+  function addPoint(i: number, actual: number, revs: number, secs: number, m: CalibrationPoint["method"]) {
+    const setKmh = targets[i];
     const off = pointProblem(setKmh, actual);
     if (off) {
       setError(`${off} Mät ${shown(setKmh, unit)} igen.`);
@@ -219,9 +226,23 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
     }
     setError(null);
     const next = [...points];
-    next[i] = { setKmh, actualKmh: actual, revs: r.revs, seconds: r.seconds, method: m };
+    next[i] = { setKmh, actualKmh: actual, revs, seconds: secs, method: m };
     setPoints(next);
     persist(next);
+  }
+
+  /** Egna siffror: varv och sekunder, till exempel med stoppur. */
+  function addOwn(i: number) {
+    const revs = Number(ownRevs.replace(",", "."));
+    const secs = Number(ownSecs.replace(",", "."));
+    if (!(revs >= 5) || !(secs > 0)) {
+      setError("Skriv antal varv (minst 5) och hur många sekunder de tog.");
+      return;
+    }
+    setMeasuring(null);
+    setOwnRevs("");
+    setOwnSecs("");
+    addPoint(i, kmhFrom(length, secs / revs), revs, secs, "egen");
   }
 
   const nextIndex = targets.findIndex((_, i) => points[i] == null);
@@ -313,9 +334,11 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
               options={[
                 { k: "kamera", l: "kameran" },
                 { k: "knack", l: "knackningar" },
+                { k: "egen", l: "egna siffror" },
               ]}
-              onChange={(m) => setMethod(m as "kamera" | "knack")}
+              onChange={(m) => setMethod(m as "kamera" | "knack" | "egen")}
             />
+            {method !== "egen" && (
             <label className="flex flex-col gap-1 text-sm">
               Testtid per fart, sekunder
               <input value={secondsText} onChange={(e) => setSecondsText(e.target.value)} inputMode="numeric" className={`${fieldClass} w-24`} />
@@ -323,6 +346,7 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
                 {secondsOk ? "Testet slutar och sparas av sig självt när tiden är ute." : `Minst ${MIN_TEST_SECONDS} sekunder.`}
               </span>
             </label>
+            )}
             {mode.kind === "new" && treadmillId == null && (
               <p className="text-xs text-[var(--ink-3)]">Spara bandet först, så kan farterna mätas.</p>
             )}
@@ -390,7 +414,30 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
                     {topText == null ? "Bandet går inte upp i 3:00/km" : "Mät 3:00/km i stället"}
                   </button>
                 )}
-                {measuring === i && (
+                {measuring === i && method === "egen" && (
+                  <div className="flex flex-col gap-2">
+                    <p className="text-sm text-[var(--ink-2)]">
+                      Räkna hur många varv strecket går och ta tiden, till exempel med stoppur. Gärna 30 sekunder eller mer.
+                    </p>
+                    <div className="flex flex-wrap items-end gap-2">
+                      <label className="flex flex-col gap-1 text-sm">
+                        Varv
+                        <input value={ownRevs} onChange={(e) => setOwnRevs(e.target.value)} inputMode="numeric" className={`${fieldClass} w-20`} />
+                      </label>
+                      <label className="flex flex-col gap-1 text-sm">
+                        Sekunder
+                        <input value={ownSecs} onChange={(e) => setOwnSecs(e.target.value)} inputMode="decimal" className={`${fieldClass} w-24`} />
+                      </label>
+                      <button type="button" className={primaryButtonClass} onClick={() => addOwn(i)}>
+                        Lägg till
+                      </button>
+                      <button type="button" className={buttonClass} onClick={() => setMeasuring(null)}>
+                        Avbryt
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {measuring === i && method !== "egen" && (
                   <BeltCounter method={method} seconds={seconds} onDone={(t, m) => finish(i, t, m)} onCancel={() => setMeasuring(null)} />
                 )}
               </li>
