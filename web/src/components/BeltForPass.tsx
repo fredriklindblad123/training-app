@@ -53,7 +53,6 @@ export function BeltForPass({
   chosenId: string | null;
 }) {
   const [chosen, setChosen] = useState(chosenId ?? "");
-  const [other, setOther] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const router = useRouter();
@@ -70,7 +69,6 @@ export function BeltForPass({
     );
   }
   const band = bands.find((b) => b.id === chosen) ?? null;
-  const otherSpeed = other.trim() ? parseBeltSpeed(other) : null;
 
   /* Omräkningen visas direkt, även om valet inte gick att spara: den
      behövs vid bandet, sparandet är för synken. */
@@ -111,13 +109,9 @@ export function BeltForPass({
               Planerat {paceText(targetPace)}/km: <Setting band={band} wantedKmh={paceToKmh(targetPace)} />
             </p>
           ) : (
-            <p className="text-xs text-[var(--ink-3)]">Passet har ingen planerad fart. Räkna om en fart här:</p>
+            <p className="text-xs text-[var(--ink-3)]">Passet har ingen planerad fart. Farterna per intervall står under Passets innehåll.</p>
           )}
-          <label className="flex flex-wrap items-center gap-2">
-            <span>Annan fart</span>
-            <input value={other} onChange={(e) => setOther(e.target.value)} placeholder="3:40" inputMode="decimal" className={`${fieldClass} w-20`} />
-            {otherSpeed && <Setting band={band} wantedKmh={otherSpeed.kmh} />}
-          </label>
+
           {band.calibration.loadedFactor == null && (
             <p className="text-xs text-[var(--ink-3)]">Bandet är mätt utan löpare. Med en löpare på går det oftast något långsammare.</p>
           )}

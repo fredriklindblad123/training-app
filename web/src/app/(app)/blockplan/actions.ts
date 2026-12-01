@@ -302,7 +302,12 @@ function repGroupFieldsFromForm(formData: FormData): Omit<RepGroupInput, "sort_o
     reps: num(formData, "reps") ?? 1,
     distance_meters: distanceRaw ? Math.round(Number(distanceRaw)) : null,
     duration_seconds: durationMinRaw ? Math.round(Number(durationMinRaw) * 60) : null,
-    target_pace_seconds_per_km: paceMinRaw || paceSekRaw ? paceMin * 60 + paceSek : null,
+    // Farten som ett fält, "3:40" (2026-12-01), annars minuter + sekunder.
+    target_pace_seconds_per_km: (() => {
+      const m = (str(formData, "pace") ?? "").trim().match(/^(\d{1,2})[:.,](\d{1,2})$/);
+      if (m) return Number(m[1]) * 60 + Number(m[2]);
+      return paceMinRaw || paceSekRaw ? paceMin * 60 + paceSek : null;
+    })(),
     target_hr_low: null,
     target_hr_high: null,
     recovery_seconds: recoveryMinRaw ? Math.round(Number(recoveryMinRaw) * 60) : null,

@@ -23,7 +23,6 @@ import { fieldClass, smallButtonClass } from "@/components/ui/controls";
 
 const smallInput =
   `${fieldClass} px-1.5 text-xs`;
-const smallLabel = "pb-1.5 text-xs text-[var(--ink-3)]";
 
 export type RepGroupRow = {
   id: string;
@@ -37,58 +36,6 @@ export type RepGroupRow = {
   note: string | null;
 };
 
-function minSek(totalSeconds: number | null): { min: string; sek: string } {
-  if (totalSeconds == null) return { min: "", sek: "" };
-  return {
-    min: String(Math.floor(totalSeconds / 60)),
-    sek: String(totalSeconds % 60).padStart(2, "0"),
-  };
-}
-
-function NumberField({
-  name,
-  defaultValue,
-  ariaLabel,
-  width,
-  step,
-}: {
-  name: string;
-  defaultValue: number | string;
-  ariaLabel: string;
-  width: string;
-  step?: string;
-}) {
-  return (
-    <input
-      type="number"
-      name={name}
-      defaultValue={defaultValue}
-      step={step}
-      min="0"
-      aria-label={ariaLabel}
-      title={ariaLabel}
-      className={`${smallInput} ${width}`}
-    />
-  );
-}
-
-function RecoveryKindSelect({ defaultValue }: { defaultValue: string }) {
-  return (
-    <select
-      name="recovery_kind"
-      defaultValue={defaultValue}
-      aria-label="Vilans art"
-      title="Vilans art"
-      className={smallInput}
-    >
-      <option value="">–</option>
-      <option value="jogg">jogg</option>
-      <option value="stående">stående</option>
-      <option value="gång">gång</option>
-    </select>
-  );
-}
-
 /** Vad bandet ska ställas på för en grupps fart. */
 function BeltSetting({ calibration, pace }: { calibration: Calibration; pace: number }) {
   const set = setKmhFor(calibration, paceToKmh(pace));
@@ -101,6 +48,83 @@ function BeltSetting({ calibration, pace }: { calibration: Calibration; pace: nu
       bandet {set.toFixed(1).replace(".", ",")} km/h · {Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}
     </span>
   );
+}
+
+/** Fälten för en repgrupp, med etikett över varje fält (2026-12-01, begärt:
+ * "ibland blir rutorna för små, allt syns inte"). Två kolumner på telefon,
+ * fyra på bred skärm. Farten är ett fält, "3:40". */
+function GroupFields({ g }: { g: Partial<RepGroupRow> }) {
+  const label = "flex min-w-0 flex-col gap-1 text-xs text-[var(--ink-3)]";
+  const field = `${smallInput} w-full min-w-0`;
+  const pace = g.target_pace_seconds_per_km
+    ? `${Math.floor(g.target_pace_seconds_per_km / 60)}:${String(Math.round(g.target_pace_seconds_per_km % 60)).padStart(2, "0")}`
+    : "";
+  return (
+    <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4">
+      <label className={label}>
+        Antal
+        <input type="number" min="1" name="reps" defaultValue={g.reps ?? 1} className={field} />
+      </label>
+      <label className={label}>
+        Distans (m)
+        <input type="number" min="0" name="distance_meters" defaultValue={g.distance_meters ?? ""} className={field} />
+      </label>
+      <label className={label}>
+        eller tid (min)
+        <input
+          type="number"
+          min="0"
+          step="0.5"
+          name="duration_minutes"
+          defaultValue={g.duration_seconds != null ? g.duration_seconds / 60 : ""}
+          className={field}
+        />
+      </label>
+      <label className={label}>
+        Fart (min/km)
+        <input type="text" inputMode="decimal" name="pace" defaultValue={pace} placeholder="3:40" className={field} />
+      </label>
+      <label className={label}>
+        Vila (min)
+        <input
+          type="number"
+          min="0"
+          step="0.5"
+          name="recovery_minutes"
+          defaultValue={g.recovery_seconds != null ? g.recovery_seconds / 60 : ""}
+          placeholder="2"
+          className={field}
+        />
+      </label>
+      <label className={label}>
+        Vilan
+        <select name="recovery_kind" defaultValue={g.recovery_kind ?? ""} className={field}>
+          <option value="">–</option>
+          <option value="jogg">jogg</option>
+          <option value="stående">stående</option>
+          <option value="gång">gång</option>
+        </select>
+      </label>
+      <label className={`${label} col-span-2`}>
+        Anteckning
+        <input name="note" defaultValue={g.note ?? ""} className={field} />
+      </label>
+    </div>
+  );
+}
+
+/** "1 × 4 min i 3:35" — gruppens rubrik. */
+function groupTitle(g: RepGroupRow): string {
+  const what =
+    g.distance_meters && g.distance_meters > 0
+      ? `${g.distance_meters} m`
+      : g.duration_seconds
+        ? `${String(Math.round((g.duration_seconds / 60) * 10) / 10).replace(".", ",")} min`
+        : "";
+  const pace = g.target_pace_seconds_per_km
+    ? ` i ${Math.floor(g.target_pace_seconds_per_km / 60)}:${String(Math.round(g.target_pace_seconds_per_km % 60)).padStart(2, "0")}`
+    : "";
+  return `${g.reps} × ${what}${pace}`.trim();
 }
 
 export function RepGroupEditor({
@@ -126,62 +150,22 @@ export function RepGroupEditor({
   const sorted = [...groups].sort((a, b) => a.sort_order - b.sort_order);
 
   return (
-    <div className="flex flex-col gap-1.5">
-      {sorted.map((g) => {
-        const pace = minSek(g.target_pace_seconds_per_km);
-        return (
-          <form
-            key={g.id}
-            action={updateAction}
-            className="flex flex-wrap items-end gap-1.5"
-          >
-            <input type="hidden" name="id" value={g.id} />
-            <input type="hidden" name={parentIdField} value={parentId} />
-            <NumberField name="reps" defaultValue={g.reps} ariaLabel="Antal repetitioner" width="w-12" />
-            <span className={smallLabel}>×</span>
-            <NumberField
-              name="distance_meters"
-              defaultValue={g.distance_meters ?? ""}
-              ariaLabel="Distans i meter"
-              width="w-16"
-            />
-            <span className={smallLabel}>m — eller</span>
-            <NumberField
-              name="duration_minutes"
-              defaultValue={g.duration_seconds != null ? g.duration_seconds / 60 : ""}
-              ariaLabel="Tid i minuter, om repetitionen mäts i tid i stället för distans"
-              width="w-14"
-              step="0.5"
-            />
-            <span className={smallLabel}>min @</span>
-            <NumberField name="pace_min" defaultValue={pace.min} ariaLabel="Målfart, minuter per km" width="w-10" />
-            <span className={smallLabel}>:</span>
-            <NumberField name="pace_sek" defaultValue={pace.sek} ariaLabel="Målfart, sekunder per km" width="w-10" />
-            <span className={smallLabel}>/km</span>
+    <div className="flex flex-col gap-2.5">
+      {sorted.map((g, gi) => (
+        <form key={g.id} action={updateAction} className="flex flex-col gap-2.5 rounded-[10px] border border-[var(--line)] p-3">
+          <input type="hidden" name="id" value={g.id} />
+          <input type="hidden" name={parentIdField} value={parentId} />
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <span className="text-sm font-semibold text-[var(--foreground)]">
+              Grupp {gi + 1} <span className="font-normal text-[var(--ink-2)]">· {groupTitle(g)}</span>
+            </span>
             {belt && g.target_pace_seconds_per_km ? (
               <BeltSetting calibration={belt.calibration} pace={g.target_pace_seconds_per_km} />
             ) : null}
-            <span className={smallLabel}>vila</span>
-            <NumberField
-              name="recovery_minutes"
-              defaultValue={g.recovery_seconds != null ? g.recovery_seconds / 60 : ""}
-              ariaLabel="Vila i minuter"
-              width="w-12"
-              step="0.5"
-            />
-            <span className={smallLabel}>min</span>
-            <RecoveryKindSelect defaultValue={g.recovery_kind ?? ""} />
-            <input
-              name="note"
-              defaultValue={g.note ?? ""}
-              placeholder="anteckning"
-              aria-label="Anteckning om repgruppen"
-              className={`${smallInput} w-28`}
-            />
-            <button
-              type="submit"
-              className={smallButtonClass}
-            >
+          </div>
+          <GroupFields g={g} />
+          <div className="flex items-center gap-3">
+            <button type="submit" className={smallButtonClass}>
               Spara
             </button>
             <button
@@ -189,43 +173,17 @@ export function RepGroupEditor({
               formAction={deleteAction}
               className="text-xs text-[var(--ink-3)] hover:text-red-600 dark:hover:text-red-400"
             >
-              Ta bort
+              Ta bort gruppen
             </button>
-          </form>
-        );
-      })}
+          </div>
+        </form>
+      ))}
 
-      <form action={addAction} className="flex flex-wrap items-end gap-1.5">
+      <form action={addAction} className="flex flex-col gap-2.5 rounded-[10px] border border-dashed border-[var(--line)] p-3">
         <input type="hidden" name={parentIdField} value={parentId} />
-        <NumberField name="reps" defaultValue={1} ariaLabel="Antal repetitioner" width="w-12" />
-        <span className={smallLabel}>×</span>
-        <NumberField name="distance_meters" defaultValue="" ariaLabel="Distans i meter" width="w-16" />
-        <span className={smallLabel}>m — eller</span>
-        <NumberField
-          name="duration_minutes"
-          defaultValue=""
-          ariaLabel="Tid i minuter, om repetitionen mäts i tid i stället för distans"
-          width="w-14"
-          step="0.5"
-        />
-        <span className={smallLabel}>min @</span>
-        <NumberField name="pace_min" defaultValue="" ariaLabel="Målfart, minuter per km" width="w-10" />
-        <span className={smallLabel}>:</span>
-        <NumberField name="pace_sek" defaultValue="" ariaLabel="Målfart, sekunder per km" width="w-10" />
-        <span className={smallLabel}>/km, vila</span>
-        <NumberField name="recovery_minutes" defaultValue="" ariaLabel="Vila i minuter" width="w-12" step="0.5" />
-        <span className={smallLabel}>min</span>
-        <RecoveryKindSelect defaultValue="" />
-        <input
-          name="note"
-          placeholder="anteckning"
-          aria-label="Anteckning om repgruppen"
-          className={`${smallInput} w-28`}
-        />
-        <button
-          type="submit"
-          className={smallButtonClass}
-        >
+        <span className="text-sm font-semibold text-[var(--foreground)]">Ny grupp</span>
+        <GroupFields g={{}} />
+        <button type="submit" className={`${smallButtonClass} self-start`}>
           Lägg till grupp
         </button>
       </form>
