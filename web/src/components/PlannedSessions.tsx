@@ -342,7 +342,8 @@ export function PlannedSessions({
             </div>
           )}
 
-          <form action={deleteAction} className="px-3 pb-3">
+          {/* Inbäddat i dagvyn ligger Ta bort passet i passkortet (DeletePlannedPass). */}
+          {!embedded && <form action={deleteAction} className="px-3 pb-3">
             <input type="hidden" name="workout_id" value={p.id} />
             <button
               type="submit"
@@ -350,7 +351,7 @@ export function PlannedSessions({
             >
               Ta bort
             </button>
-          </form>
+          </form>}
         </Wrap>
         );
       })}

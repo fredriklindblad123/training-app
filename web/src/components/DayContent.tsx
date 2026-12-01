@@ -16,6 +16,7 @@ import { setKmhFor } from "@/lib/treadmill";
 import { BeltForPass } from "@/components/BeltForPass";
 import { OpenOnHash } from "@/components/OpenOnHash";
 import { LactateTestSlot } from "@/components/LactateTestSlot";
+import { DeletePlannedPass } from "@/components/DeletePlannedPass";
 import { LactateTestCard } from "@/components/LactateTestCard";
 import { isLactateTestPass } from "@/lib/lactate-test-pass";
 import type { RepGroupRow } from "@/components/RepGroupEditor";
@@ -609,6 +610,13 @@ export async function DayContent({
                           })()
                           : null
                       }
+                      remove={
+                        <DeletePlannedPass
+                          id={p.id as string}
+                          action={deletePlannedWorkout}
+                          lactateTest={isLactateTestPass(p as { workout_type: string; title: string | null })}
+                        />
+                      }
                       editor={
                         <PlannedSessions
                           embedded
@@ -1107,7 +1115,10 @@ function PassContents({
   editor,
   belt,
   lactate = null,
+  remove = null,
 }: {
+  /** "Ta bort passet" längst ner (DeletePlannedPass). */
+  remove?: React.ReactNode;
   /** Laktattestets värden (2026-12-01, begärt): stegtabellen att fylla i,
    * eller det sparade testet. Då är stegen läsbara där och listan behövs inte. */
   lactate?: React.ReactNode;
@@ -1177,6 +1188,7 @@ function PassContents({
             {editor}
           </div>
         </details>
+        {remove}
       </div>
     </details>
   );
