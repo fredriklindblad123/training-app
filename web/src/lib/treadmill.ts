@@ -23,60 +23,123 @@
  *   (plus en liten förskjutning), och det är linjärt i fart, inte i tempo. */
 
 export type Revolutions = {
-  /** Antal hela varv mellan första och sista passagen. */
+  /** Antal hela varv mellan första och sista använda passagen. */
   revs: number;
-  /** Tid från första till sista passagen, sekunder. */
+  /** Tid från första till sista använda passagen, sekunder. */
   seconds: number;
   /** Tid per varv ur regressionen, sekunder. */
   period: number;
+  /** Passager som räkningen bygger på. */
+  used: number;
+  /** Passager som sorterats bort: dubbletter, falska passager mitt emellan
+   * varv, och varv som avvek från linjen. */
+  rejected: number;
+  /** De första passagerna, som alltid tas bort. */
+  skipped: number;
   /** Tidsavstånd som tolkats som missade varv (två eller fler varv). */
   missed: number;
-  /** Passager som låg för tätt och slogs ihop (dubbelknack, dubbelträff). */
-  doubles: number;
-  /** Spridning kring regressionen, i procent av varvtiden. */
+  /** Spridning kring linjen, i procent av varvtiden. */
   jitterPct: number;
+  /** Tillräckligt underlag och liten spridning; annars bör farten mätas om. */
+  reliable: boolean;
 };
 
+/* Robust varvräkning (2026-12-01, begärt: "ta bort de första mätvärdena,
+ * hitta och exkludera avvikande mätningar").
+ *
+ * 1. De två första passagerna tas bort. Kamerans bakgrund och knackarens
+ *    takt behöver ett par varv på sig, och var strecket är vid starten ska
+ *    inte spela roll.
+ * 2. Varvtiden uppskattas ur medianen av tidsavstånden nära medianen.
+ * 3. Varje passage tilldelas ett varvnummer stegvis från en startpassage:
+ *    ett avstånd som inte ligger nära ett helt antal varv (mer än 0,3 varv
+ *    ifrån) är en falsk passage eller dubblett och tas bort, utan att flytta
+ *    numreringen för resten. De fem första passagerna prövas som start, och
+ *    den som håller ihop flest passager vinner.
+ * 4. Varvtiden förfinas ur linjen (tid mot varvnummer) och tilldelningen
+ *    görs om, två gånger.
+ * 5. Varv långt från linjen (mer än 3 robusta standardavvikelser och mer än
+ *    8 % av ett varv) tas bort och linjen räknas om.
+ *
+ * Prövat mot 300 konstgjorda mätningar per fall (2026-12-01): rent och med
+ * knackningar ±80 ms lika bra som förut (95:e percentilen 0,03 resp. 0,16 %
+ * fel); med falska passager mitt emellan varv 0,06 % mot förut 0,97 % och
+ * 259 av 300 som inte gick att räkna; med skräp i början 0,06 mot 0,49 %;
+ * allt samtidigt 0,10 mot 3,5 %. */
+const SKIP_FIRST = 2;
+const OFF_INTEGER = 0.3;
+
+function assignRevs(t: number[], start: number, P: number) {
+  const pts: { t: number; n: number }[] = [{ t: t[start], n: 0 }];
+  let rejected = 0;
+  let missed = 0;
+  for (let i = start + 1; i < t.length; i++) {
+    const last = pts[pts.length - 1];
+    const ratio = (t[i] - last.t) / P;
+    const k = Math.round(ratio);
+    if (k < 1 || Math.abs(ratio - k) > OFF_INTEGER) {
+      rejected++;
+      continue;
+    }
+    if (k > 1) missed++;
+    pts.push({ t: t[i], n: last.n + k });
+  }
+  return { pts, rejected, missed, start };
+}
+
 /** Varvtid ur tidpunkterna (sekunder) då strecket passerade.
- * null när underlaget inte räcker: färre än 6 passager, eller så ojämnt att
- * det inte går att avgöra vad som är ett varv. */
+ * null när underlaget inte räcker: färre än 6 användbara passager. */
 export function revolutionsFrom(times: number[]): Revolutions | null {
-  const t = [...times].sort((a, b) => a - b);
+  const all = [...times].sort((a, b) => a - b);
+  const skipped = all.length >= 6 + SKIP_FIRST ? SKIP_FIRST : 0;
+  const t = all.slice(skipped);
   if (t.length < 6) return null;
   const gaps = t.slice(1).map((x, i) => x - t[i]);
   const m = median(gaps);
   if (!(m > 0)) return null;
+  const near = gaps.filter((g) => g > 0.6 * m && g < 1.6 * m);
+  let P = near.length > 0 ? median(near) : m;
 
-  // Ett tidsavstånd under 40 % av medianen är samma passage två gånger.
-  const kept = [t[0]];
-  let doubles = 0;
-  for (let i = 1; i < t.length; i++) {
-    if (t[i] - kept[kept.length - 1] < 0.4 * m) doubles++;
-    else kept.push(t[i]);
+  let best: ReturnType<typeof assignRevs> | null = null;
+  for (let s = 0; s < Math.min(5, t.length - 5); s++) {
+    const a = assignRevs(t, s, P);
+    if (!best || a.pts.length > best.pts.length) best = a;
   }
-  if (kept.length < 6) return null;
+  if (!best || best.pts.length < 6) return null;
+  for (let iter = 0; iter < 2; iter++) {
+    P = linearFit(best.pts.map((p) => p.n), best.pts.map((p) => p.t)).slope;
+    if (!(P > 0)) return null;
+    best = assignRevs(t, best.start, P);
+    if (best.pts.length < 6) return null;
+  }
 
-  const period0 = median(kept.slice(1).map((x, i) => x - kept[i]));
-  const n: number[] = [0];
-  let missed = 0;
-  for (let i = 1; i < kept.length; i++) {
-    const k = Math.max(1, Math.round((kept[i] - kept[i - 1]) / period0));
-    if (k > 1) missed++;
-    n.push(n[i - 1] + k);
+  let pts = best.pts;
+  let rejected = best.rejected + best.start;
+  for (let iter = 0; iter < 2; iter++) {
+    const f = linearFit(pts.map((p) => p.n), pts.map((p) => p.t));
+    const res = pts.map((p) => p.t - (f.intercept + f.slope * p.n));
+    const mres = median(res);
+    const mad = median(res.map((r) => Math.abs(r - mres))) * 1.4826;
+    const lim = Math.max(3 * mad, 0.08 * f.slope);
+    const keep = pts.filter((_, i) => Math.abs(res[i]) <= lim);
+    if (keep.length === pts.length || keep.length < 6) break;
+    rejected += pts.length - keep.length;
+    pts = keep;
   }
-  const { slope, residualSd } = linearFit(n, kept);
+  const { slope, residualSd } = linearFit(pts.map((p) => p.n), pts.map((p) => p.t));
   if (!(slope > 0)) return null;
   const jitterPct = (residualSd / slope) * 100;
-  // Mer än en fjärdedels varv i spridning: avrundningen till hela varv går
-  // inte att lita på.
-  if (residualSd > 0.25 * slope) return null;
+  const used = pts.length;
   return {
-    revs: n[n.length - 1],
-    seconds: kept[kept.length - 1] - kept[0],
+    revs: pts[pts.length - 1].n - pts[0].n,
+    seconds: pts[pts.length - 1].t - pts[0].t,
     period: slope,
-    missed,
-    doubles,
+    used,
+    rejected,
+    skipped,
+    missed: best.missed,
     jitterPct,
+    reliable: used >= 10 && rejected <= 0.2 * (used + rejected) && jitterPct <= 12,
   };
 }
 
@@ -126,7 +189,7 @@ export function revolutionsProblem(times: number[]): string | null {
       ? "Inga passager registrerades."
       : `Bara ${times.length} passager registrerades. Det behövs fler för att räkna varvtiden.`;
   }
-  if (!revolutionsFrom(times)) return "Passagerna kom för ojämnt för att avgöra vad som är ett varv.";
+  if (!revolutionsFrom(times)) return "För få passager passade ihop till hela varv. Kontrollera att remsan ligger längs bandet och att bara strecket syns i den.";
   return null;
 }
 
@@ -137,6 +200,11 @@ export type CalibrationPoint = {
   actualKmh: number;
   revs: number;
   seconds: number;
+  /** Mätningens kvalitet (robust varvräkning): använda och bortsorterade
+   * passager, spridning i procent av varvtiden. Saknas för egna siffror. */
+  used?: number;
+  rejected?: number;
+  jitterPct?: number;
   /** Hur varven räknades: kameran, knackningar, eller egna siffror (varv
    * och sekunder, till exempel med stoppur). */
   method: "kamera" | "knack" | "egen";

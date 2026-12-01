@@ -215,10 +215,21 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
       setError(`${problem ?? "Varven gick inte att räkna ut."} Mät ${shown(setKmh, unit)} igen.`);
       return;
     }
-    addPoint(i, kmhFrom(length, r.period), r.revs, r.seconds, m);
+    addPoint(i, kmhFrom(length, r.period), r.revs, r.seconds, m, {
+      used: r.used,
+      rejected: r.rejected,
+      jitterPct: Math.round(r.jitterPct * 10) / 10,
+    });
   }
 
-  function addPoint(i: number, actual: number, revs: number, secs: number, m: CalibrationPoint["method"]) {
+  function addPoint(
+    i: number,
+    actual: number,
+    revs: number,
+    secs: number,
+    m: CalibrationPoint["method"],
+    quality: Pick<CalibrationPoint, "used" | "rejected" | "jitterPct"> = {},
+  ) {
     const setKmh = targets[i];
     const off = pointProblem(setKmh, actual);
     if (off) {
@@ -227,7 +238,7 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
     }
     setError(null);
     const next = [...points];
-    next[i] = { setKmh, actualKmh: actual, revs, seconds: secs, method: m };
+    next[i] = { setKmh, actualKmh: actual, revs, seconds: secs, method: m, ...quality };
     setPoints(next);
     persist(next);
   }
@@ -370,10 +381,17 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
                     {p ? (
                       <span className="tabular text-sm text-[var(--ink-2)]">
                         Verklig fart {pace(p.actualKmh)}/km · {p.revs} varv på {Math.round(p.seconds)} s
+                        {p.rejected != null && p.rejected > 0 ? ` · ${p.rejected} passager bortsorterade` : ""}
+                        {p.jitterPct != null ? ` · spridning ${String(p.jitterPct).replace(".", ",")} %` : ""}
                       </span>
                     ) : (
                       <span className="text-sm text-[var(--ink-3)]">Inte mätt</span>
                     )}
+                    {p && p.used != null && (p.used < 10 || (p.rejected ?? 0) > 0.2 * (p.used + (p.rejected ?? 0)) || (p.jitterPct ?? 0) > 12) ? (
+                      <span className="text-xs text-[var(--foreground)]">
+                        Osäker mätning: få passager passade ihop. Mät om den här farten.
+                      </span>
+                    ) : null}
                   </div>
                   {measuring == null && (
                     <button

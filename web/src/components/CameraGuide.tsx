@@ -67,29 +67,95 @@ function TopView() {
   );
 }
 
-/** Vad telefonen ser, från sidan (A) och bakifrån (B). */
-function PhoneViews() {
+/** En telefon i stående format med kamerabilden. */
+function PhoneFrame({ x, children, title, choice }: { x: number; children: React.ReactNode; title: string; choice: string }) {
   return (
-    <svg viewBox="0 0 320 170" className="w-full text-[var(--ink-2)]" role="img" aria-label="A: bandet går tvärs över bilden och remsan läggs vågrätt längs bandet, välj sida till sida. B: bandet kommer mot kameran, nedåt i bilden, och remsan läggs lodrätt längs bandet, välj upp–ner.">
+    <g transform={`translate(${x} 0)`}>
+      <text x={70} y={12} textAnchor="middle" fontSize="10" fontWeight={700} fill="var(--foreground)">
+        {title}
+      </text>
+      <rect x={14} y={20} width={112} height={196} rx={16} fill="var(--surface)" stroke="var(--foreground)" strokeWidth={2} />
+      <rect x={52} y={26} width={36} height={5} rx={2.5} fill={ink} fillOpacity={0.5} />
+      {/* kamerabilden */}
+      <rect x={20} y={38} width={100} height={150} rx={4} fill="#20262b" />
+      <g clipPath={`url(#clip-${title.slice(0, 1)})`}>{children}</g>
+      <defs>
+        <clipPath id={`clip-${title.slice(0, 1)}`}>
+          <rect x={20} y={38} width={100} height={150} rx={4} />
+        </clipPath>
+      </defs>
+      <text x={70} y={204} textAnchor="middle" fontSize="9" fill={ink}>
+        Bandet rör sig: <tspan fontWeight={700} fill="var(--foreground)">{choice}</tspan>
+      </text>
+      <text x={70} y={232} textAnchor="middle" fontSize="9" fill={ink}>
+        välj ”{choice}”
+      </text>
+    </g>
+  );
+}
+
+/** Fingret där strecket passerar. */
+function Tap({ x, y }: { x: number; y: number }) {
+  return (
+    <g>
+      <circle cx={x} cy={y} r={9} fill="none" stroke="#f5c542" strokeWidth={1.5} />
+      <circle cx={x} cy={y} r={3} fill="#f5c542" />
+    </g>
+  );
+}
+
+/** Vad telefonen ska visa när man mäter, från sidan (A) och bakifrån (B):
+ * bandet, strecket, remsan som appen ritar och var man trycker. */
+function PhoneViews() {
+  const belt = "#3a434a";
+  const frame = "#8a949c";
+  return (
+    <svg viewBox="0 0 320 240" className="w-full text-[var(--ink-2)]" role="img" aria-label="Två telefonskärmar. A från sidan: bandet går tvärs över bilden med strecket lodrätt på bandet; remsan läggs vågrätt längs bandet genom strecket; välj sida till sida. B bakifrån: bandet går i perspektiv bort mot konsolen; strecket ligger tvärs över bandet nära kameran; remsan läggs lodrätt längs bandet; välj upp–ner.">
+      <PhoneFrame x={10} title="A från sidan" choice="sida till sida">
+        {/* konsol och räcke till vänster */}
+        <path d="M30 70 L34 118" stroke={frame} strokeWidth={3} />
+        <rect x={24} y={62} width={18} height={10} rx={2} fill={frame} />
+        <path d="M34 92 L112 92" stroke={frame} strokeWidth={2} />
+        {/* bandets ovansida (lite uppifrån) och ramens sida */}
+        <path d="M28 118 L118 118 L114 134 L32 134 Z" fill={belt} />
+        <rect x={30} y={134} width={86} height={9} fill={frame} />
+        {/* streck över bandet och ut över kanten */}
+        <path d="M74 118 L81 118 L80 134 L73 134 Z" fill="#f2f2f2" />
+        <rect x={73} y={134} width={7} height={4} fill="#f2f2f2" />
+        {/* remsan som appen ritar */}
+        <rect x={36} y={122} width={76} height={9} fill="none" stroke="#ffffff" strokeWidth={1.5} strokeDasharray="4 2" />
+        <Tap x={77} y={126} />
+        <path d="M104 152 h-26" stroke="#cfd6db" strokeWidth={1.5} markerEnd="url(#cg-a2)" />
+      </PhoneFrame>
+      <PhoneFrame x={170} title="B bakifrån" choice="upp–ner">
+        {/* konsol längst bort */}
+        <rect x={56} y={46} width={28} height={10} rx={2} fill={frame} />
+        {/* bandet i perspektiv: smalt bort, brett nära */}
+        <path d="M58 58 L82 58 L112 186 L28 186 Z" fill={belt} />
+        <path d="M58 58 L28 186 M82 58 L112 186" stroke={frame} strokeWidth={3} />
+        {/* streck tvärs över bandet, nära kameran */}
+        <path d="M40 146 L100 146 L102 154 L38 154 Z" fill="#f2f2f2" />
+        {/* remsan som appen ritar, lodrätt längs bandet */}
+        <rect x={64} y={112} width={12} height={70} fill="none" stroke="#ffffff" strokeWidth={1.5} strokeDasharray="4 2" />
+        <Tap x={70} y={150} />
+        <path d="M106 120 v26" stroke="#cfd6db" strokeWidth={1.5} markerEnd="url(#cg-a2)" />
+      </PhoneFrame>
       <Arrow id="cg-a2" />
-      {/* A */}
-      <text x="80" y="12" textAnchor="middle" fontSize="10" fontWeight={700} fill="var(--foreground)">A från sidan</text>
-      <rect x="10" y="20" width="140" height="110" rx="8" fill="none" stroke={ink} strokeWidth={2} />
-      <rect x="16" y="62" width="128" height="26" fill={ink} fillOpacity={0.18} />
-      <rect x="72" y="62" width="7" height="26" fill="var(--foreground)" />
-      <rect x="22" y="70" width="116" height="10" fill="none" stroke="var(--foreground)" strokeWidth={1.5} strokeDasharray="4 3" />
-      <path d="M110 108 h-40" stroke={ink} strokeWidth={1.5} markerEnd="url(#cg-a2)" />
-      <text x="80" y="148" textAnchor="middle" fontSize="10" fill={ink}>välj ”sida till sida”</text>
-      {/* B */}
-      <text x="240" y="12" textAnchor="middle" fontSize="10" fontWeight={700} fill="var(--foreground)">B bakifrån</text>
-      <rect x="170" y="20" width="140" height="110" rx="8" fill="none" stroke={ink} strokeWidth={2} />
-      {/* bandet i perspektiv: smalt långt bort, brett nära */}
-      <path d="M222 26 L258 26 L292 126 L188 126 Z" fill={ink} fillOpacity={0.18} />
-      <path d="M201 96 L279 96 L282 104 L198 104 Z" fill="var(--foreground)" />
-      <rect x="234" y="60" width="12" height="64" fill="none" stroke="var(--foreground)" strokeWidth={1.5} strokeDasharray="4 3" />
-      <path d="M296 80 v40" stroke={ink} strokeWidth={1.5} markerEnd="url(#cg-a2)" />
-      <text x="240" y="148" textAnchor="middle" fontSize="10" fill={ink}>välj ”upp–ner”</text>
-      <text x="240" y="162" textAnchor="middle" fontSize="9" fill={ink}>remsan på bandets närmaste del</text>
+    </svg>
+  );
+}
+
+/** Så ska kurvan under bilden se ut: en tydlig topp per varv. */
+function SignalExample() {
+  const peaks = Array.from({ length: 9 }, (_, i) => 18 + i * 34);
+  const good = peaks.map((x) => `L${x - 4} 46 L${x} 12 L${x + 4} 46`).join(" ");
+  return (
+    <svg viewBox="0 0 320 60" className="w-full text-[var(--ink-2)]" role="img" aria-label="Kurvan under kamerabilden ska ha en tydlig topp per varv, jämnt utspridda.">
+      <rect x={0} y={0} width={320} height={56} rx={6} fill={ink} fillOpacity={0.08} />
+      <path d={`M6 46 ${good} L314 46`} fill="none" stroke="var(--foreground)" strokeWidth={1.5} />
+      <text x={314} y={10} textAnchor="end" fontSize="9" fill={ink}>
+        en topp per varv
+      </text>
     </svg>
   );
 }
@@ -104,6 +170,7 @@ export function CameraGuide({ defaultOpen = false }: { defaultOpen?: boolean }) 
       <div className="flex flex-col gap-3 border-t border-[var(--line)] px-3 py-3 text-[var(--ink-2)]">
         <TopView />
         <PhoneViews />
+        <SignalExample />
         <ol className="flex list-decimal flex-col gap-1.5 pl-5">
           <li>
             <strong className="text-[var(--foreground)]">Markera bandet:</strong> ett tydligt streck tvärs över hela
