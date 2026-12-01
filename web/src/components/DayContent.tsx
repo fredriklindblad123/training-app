@@ -11,7 +11,8 @@ import { dateKey, type DayStatus } from "@/lib/calendar-utils";
 import { DiaryMarkers } from "@/components/DiaryMarkers";
 import Link from "next/link";
 import { loadLactateTests } from "@/lib/lactate-tests";
-import { loadBandOptions, loadPlannedTreadmills } from "@/lib/treadmill-options";
+import { loadBandOptions, loadPlannedTreadmills, type BandOption } from "@/lib/treadmill-options";
+import { setKmhFor } from "@/lib/treadmill";
 import { BeltForPass } from "@/components/BeltForPass";
 import { OpenOnHash } from "@/components/OpenOnHash";
 import { LactateTestSlot } from "@/components/LactateTestSlot";
@@ -569,6 +570,7 @@ export async function DayContent({
                   {p && p.workout_type !== "rest" && (
                     <PassContents
                       p={p as unknown as PlannedRow & { target_pace_seconds_per_km?: number | null }}
+                      belt={dayBands.find((b) => b.id === p.treadmill_id) ?? null}
                       editor={
                         <PlannedSessions
                           embedded
@@ -1092,9 +1094,12 @@ export async function SharedPlannedDay({
 function PassContents({
   p,
   editor,
+  belt,
 }: {
   p: PlannedRow & { target_pace_seconds_per_km?: number | null };
   editor: React.ReactNode;
+  /** Passets mätta löpband: vad bandet ska ställas på per intervall. */
+  belt: BandOption | null;
 }) {
   const groups = [...(p.planned_rep_groups ?? [])].sort((a, b) => a.sort_order - b.sort_order);
   const paceTxt = (s: number | null | undefined) =>
@@ -1110,7 +1115,13 @@ function PassContents({
     const rest = g.recovery_seconds
       ? `vila ${String(Math.round((g.recovery_seconds / 60) * 10) / 10).replace(".", ",")} min${g.recovery_kind ? ` (${g.recovery_kind === "jog" ? "jogg" : g.recovery_kind === "walk" ? "gång" : g.recovery_kind === "stand" ? "stående" : g.recovery_kind})` : ""}`
       : null;
-    return { key: g.id, text: [what, pace ? `i ${pace}` : null, rest].filter(Boolean).join(" · "), note: g.note };
+    const target = g.target_pace_seconds_per_km ?? p.target_pace_seconds_per_km ?? null;
+    let beltTxt: string | null = null;
+    if (belt && target) {
+      const set = setKmhFor(belt.calibration, 3600 / target);
+      beltTxt = `ställ in ${paceTxt(3600 / set)} (${set.toFixed(1).replace(".", ",")} km/h)`;
+    }
+    return { key: g.id, text: [what, pace ? `i ${pace}` : null, rest].filter(Boolean).join(" · "), note: g.note, beltTxt };
   });
   return (
     <details id={`pass-${p.id}`} className="group scroll-mt-20 rounded-[10px] border border-[var(--line)]">
@@ -1120,11 +1131,15 @@ function PassContents({
       </summary>
       <div className="flex flex-col gap-3 border-t border-[var(--line)] px-3 py-3 text-sm">
         {(p.description ?? "").trim() && <p className="whitespace-pre-line text-[var(--ink-2)]">{p.description}</p>}
+        {belt && rows.some((r) => r.beltTxt) && (
+          <p className="text-xs text-[var(--ink-3)]">Inställningarna gäller {belt.name}, räknat med bandets mätning.</p>
+        )}
         {rows.length > 0 ? (
           <ol className="flex flex-col">
             {rows.map((r) => (
               <li key={r.key} className="tabular border-t border-[var(--line)] py-1.5 first:border-t-0">
                 <span className="text-[var(--foreground)]">{r.text}</span>
+                {r.beltTxt && <span className="block text-sm font-semibold text-[var(--foreground)]">Bandet: {r.beltTxt}</span>}
                 {r.note && <span className="block text-xs text-[var(--ink-3)]">{r.note}</span>}
               </li>
             ))}
