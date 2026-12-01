@@ -35,7 +35,9 @@ type Open = null | { kind: "new" } | { kind: "again"; band: BandView } | { kind:
 
 export function TreadmillPanel({ bands, isCoach }: { bands: BandView[]; isCoach: boolean }) {
   const router = useRouter();
-  const [open, setOpen] = useState<Open>(bands.length === 0 ? { kind: "new" } : null);
+  // Stängd från början: mätningen läser sitt utkast ur telefonen när den
+  // öppnas, och det går bara i webbläsaren, inte i serverns förrendering.
+  const [open, setOpen] = useState<Open>(null);
   const ordered = bands;
 
   return (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { BeltCounter, MIN_TEST_SECONDS } from "@/components/BeltCounter";
 import { buttonClass, fieldClass, primaryButtonClass } from "@/components/ui/controls";
@@ -68,29 +68,68 @@ type Mode =
   | { kind: "again"; treadmillId: string; name: string; beltLengthCm: number }
   | { kind: "loaded"; calibrationId: string; name: string; beltLengthCm: number };
 
+/* Utkast i telefonen (2026-12-01): mätningarna sparas lokalt medan man
+   mäter. En sida som legat öppen medan appen fått en ny version kan inte
+   nå serverns spara-funktion — anropet misslyckades då tyst och tre mätta
+   farter försvann. Nu ligger de kvar efter en omladdning och kan sparas
+   igen. Utkastet tas bort när mätningen är sparad. */
+type Draft = {
+  name: string;
+  lengthText: string;
+  unit: Unit;
+  topText: string | null;
+  points: (CalibrationPoint | null)[];
+  treadmillId: string | null;
+};
+function readDraft(key: string): Draft | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as Draft) : null;
+  } catch {
+    return null;
+  }
+}
+const SAVE_FAILED = "Det gick inte att spara. Ladda om sidan och tryck Spara mätningen — farterna finns kvar.";
+
 export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: () => void }) {
+  const draftKey = `lopband-matning:${mode.kind === "new" ? "nytt" : mode.kind === "again" ? mode.treadmillId : mode.calibrationId}`;
+  const [draft] = useState<Draft | null>(() => readDraft(draftKey));
   const [photo, setPhoto] = useState<File | null>(null);
   const photoUrl = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
   const router = useRouter();
-  const [name, setName] = useState(mode.kind === "new" ? "" : mode.name);
-  const [lengthText, setLengthText] = useState(mode.kind === "new" ? "" : String(mode.beltLengthCm));
+  const [name, setName] = useState(draft?.name ?? (mode.kind === "new" ? "" : mode.name));
+  const [lengthText, setLengthText] = useState(draft?.lengthText ?? (mode.kind === "new" ? "" : String(mode.beltLengthCm)));
   const length = Number(lengthText.replace(",", "."));
   const lengthOk = length >= 100 && length <= 1000;
   const single = mode.kind === "loaded";
-  const [unit, setUnit] = useState<Unit>("pace");
+  const [unit, setUnit] = useState<Unit>(draft?.unit ?? "pace");
   const [method, setMethod] = useState<"kamera" | "knack">("kamera");
-  const [topText, setTopText] = useState<string | null>(null);
+  const [topText, setTopText] = useState<string | null>(draft?.topText ?? null);
   const top = topText != null ? parseBeltSpeed(topText) : null;
   const base = targetsFor(unit);
   const targets = single ? [base[1]] : topText != null ? [base[0], base[1], top?.kmh ?? NaN] : base;
-  const [points, setPoints] = useState<(CalibrationPoint | null)[]>([null, null, null]);
+  const [points, setPoints] = useState<(CalibrationPoint | null)[]>(draft?.points ?? [null, null, null]);
   const [secondsText, setSecondsText] = useState(String(MIN_TEST_SECONDS));
   const seconds = Math.round(Number(secondsText.replace(",", ".")));
   const secondsOk = Number.isFinite(seconds) && seconds >= MIN_TEST_SECONDS && seconds <= 600;
   const [measuring, setMeasuring] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
-  const [treadmillId, setTreadmillId] = useState<string | null>(mode.kind === "again" ? mode.treadmillId : null);
+  const [treadmillId, setTreadmillId] = useState<string | null>(
+    mode.kind === "again" ? mode.treadmillId : (draft?.treadmillId ?? null),
+  );
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(draftKey, JSON.stringify({ name, lengthText, unit, topText, points, treadmillId } satisfies Draft));
+    } catch {
+      // Utan lagring fungerar mätningen ändå, bara utan utkast.
+    }
+  }, [draftKey, name, lengthText, unit, topText, points, treadmillId]);
+  const clearDraft = () => {
+    try {
+      window.localStorage.removeItem(draftKey);
+    } catch {}
+  };
   const [calibrationId, setCalibrationId] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const measured = points.filter((p): p is CalibrationPoint => p != null);
@@ -102,7 +141,12 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
   function saveBand() {
     setError(null);
     start(async () => {
-      const res = await createTreadmill({ name, beltLengthCm: length });
+      let res: Awaited<ReturnType<typeof createTreadmill>>;
+      try {
+        res = await createTreadmill({ name, beltLengthCm: length });
+      } catch {
+        return setError("Det gick inte att spara bandet. Ladda om sidan och försök igen — det du fyllt i finns kvar.");
+      }
       if (!res.ok) return setError(res.error);
       setTreadmillId(res.id);
       let msg = "Bandet är sparat. Mät farterna nu eller senare.";
@@ -130,25 +174,31 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
     const done = next.filter((p): p is CalibrationPoint => p != null);
     if (done.length < targets.length) return;
     start(async () => {
-      if (mode.kind === "loaded") {
-        const res = await saveLoadedCheck({ calibrationId: mode.calibrationId, point: done[0] });
+      try {
+        if (mode.kind === "loaded") {
+          const res = await saveLoadedCheck({ calibrationId: mode.calibrationId, point: done[0] });
+          if (!res.ok) return setError(res.error);
+          clearDraft();
+          router.refresh();
+          onClose();
+          return;
+        }
+        const res = await saveCalibration({
+          treadmillId,
+          calibrationId,
+          newBand: treadmillId ? null : { name, beltLengthCm: length },
+          beltLengthCm: length,
+          points: done,
+        });
         if (!res.ok) return setError(res.error);
+        setTreadmillId(res.treadmillId);
+        setCalibrationId(res.calibrationId);
+        setSaved("Sparat.");
+        clearDraft();
         router.refresh();
-        onClose();
-        return;
+      } catch {
+        setError(SAVE_FAILED);
       }
-      const res = await saveCalibration({
-        treadmillId,
-        calibrationId,
-        newBand: treadmillId ? null : { name, beltLengthCm: length },
-        beltLengthCm: length,
-        points: done,
-      });
-      if (!res.ok) return setError(res.error);
-      setTreadmillId(res.treadmillId);
-      setCalibrationId(res.calibrationId);
-      setSaved("Sparat.");
-      router.refresh();
     });
   }
 
@@ -361,7 +411,17 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
         </div>
       )}
 
+      {draft && draft.points.some((p) => p != null) && !saved && (
+        <p className="text-xs text-[var(--ink-3)]">
+          Fortsätter mätningen från tidigare: {draft.points.filter((p) => p != null).length} av {targets.length} farter mätta.
+        </p>
+      )}
       {error && <p className="text-sm text-[var(--foreground)]">{error}</p>}
+      {!saved && !pending && measuring == null && measured.length === targets.length && (
+        <button type="button" className={`${primaryButtonClass} self-start`} onClick={() => persist(points)}>
+          Spara mätningen
+        </button>
+      )}
       {pending && <p className="text-sm text-[var(--ink-2)]">Sparar…</p>}
       {saved && !pending && <p className="text-sm text-[var(--foreground)]">{saved}</p>}
       {measuring == null && (
