@@ -178,8 +178,19 @@ export async function saveLapLactate(input: {
     if (!okNum(r.rpe, 6, 20)) return { ok: false, error: "Borg ska vara mellan 6 och 20." };
   }
 
-  // Den förra inmatningen för passet ersätts (stickarna följer med, cascade).
+  // Den förra inmatningen för passet ersätts (stickarna följer med, cascade),
+  // också en som matats in mot dagens planerade pass innan synken: värdena
+  // finns nu i varvtabellens inmatning.
   await supabase.from("lactate_tests").delete().eq("activity_id", input.activityId).eq("kind", "pass");
+  const day = new Date(act.start_time as string).toLocaleDateString("sv-SE", { timeZone: "Europe/Stockholm" });
+  await supabase
+    .from("lactate_tests")
+    .delete()
+    .eq("user_id", act.user_id)
+    .eq("tested_on", day)
+    .eq("kind", "pass")
+    .is("activity_id", null)
+    .not("planned_workout_id", "is", null);
   if (rows.length === 0) {
     revalidatePath("/calendar", "layout");
     revalidatePath("/laktat");
@@ -220,6 +231,80 @@ export async function saveLapLactate(input: {
   if (sErr) {
     await supabase.from("lactate_tests").delete().eq("id", test.id);
     return { ok: false, error: "Kunde inte spara mätvärdena." };
+  }
+  revalidatePath("/calendar", "layout");
+  revalidatePath("/laktat");
+  revalidatePath("/dashboard");
+  return { ok: true };
+}
+
+
+/* Laktat per planerad intervall (2026-12-01, begärt): "6 × 5 min" blir sex
+ * rader, och laktatet kan matas in innan passet kommit från klockan. Ett
+ * test per planerat pass; en ny inmatning ersätter den förra. Raderna märks
+ * "Rep n", så att de hamnar på motsvarande rep i varvtabellen när passet
+ * synkats (lib/day-laps.ts). */
+export type PlannedLactateRow = {
+  rep: number;
+  /** "5 min @ 3:55" — vad intervallen var planerad som. */
+  planned: string;
+  speedKmh: number | null;
+  heartRate: number | null;
+  lactateMmol: number;
+  rpe: number | null;
+};
+
+export async function savePlannedLactate(input: {
+  plannedWorkoutId: string;
+  surface: "lopband" | "bana_ute" | "bana_inne" | "vag";
+  analyzer: string;
+  rows: PlannedLactateRow[];
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const supabase = await createClient();
+  const { data: plan } = await supabase
+    .from("planned_workouts")
+    .select("id, user_id, scheduled_date")
+    .eq("id", input.plannedWorkoutId)
+    .maybeSingle();
+  if (!plan) return { ok: false, error: "Hittar inte passet." };
+  const rows = input.rows.filter((r) => Number.isFinite(r.lactateMmol));
+  for (const r of rows) {
+    if (!okNum(r.lactateMmol, 0, 39.9)) return { ok: false, error: `Laktatvärdet ${r.lactateMmol} ser inte rätt ut.` };
+    if (!okNum(r.heartRate, 40, 240)) return { ok: false, error: `Pulsen ${r.heartRate} ser inte rätt ut.` };
+    if (!okNum(r.speedKmh, 4, 35)) return { ok: false, error: "En fart ser inte rätt ut." };
+    if (!okNum(r.rpe, 6, 20)) return { ok: false, error: "Borg ska vara mellan 6 och 20." };
+  }
+  await supabase.from("lactate_tests").delete().eq("planned_workout_id", input.plannedWorkoutId).eq("kind", "pass");
+  if (rows.length > 0) {
+    const { data: test, error } = await supabase
+      .from("lactate_tests")
+      .insert({
+        user_id: plan.user_id,
+        tested_on: plan.scheduled_date,
+        kind: "pass",
+        surface: input.surface,
+        analyzer: input.analyzer,
+        planned_workout_id: input.plannedWorkoutId,
+      })
+      .select("id")
+      .single();
+    if (error || !test) return { ok: false, error: "Kunde inte spara laktatet." };
+    const { error: sErr } = await supabase.from("lactate_samples").insert(
+      rows.map((r, i) => ({
+        test_id: test.id,
+        user_id: plan.user_id,
+        seq: i,
+        label: `Rep ${r.rep}`,
+        speed_kmh: r.speedKmh,
+        heart_rate: r.heartRate,
+        lactate_mmol: r.lactateMmol,
+        rpe: r.rpe,
+      })),
+    );
+    if (sErr) {
+      await supabase.from("lactate_tests").delete().eq("id", test.id);
+      return { ok: false, error: "Kunde inte spara mätvärdena." };
+    }
   }
   revalidatePath("/calendar", "layout");
   revalidatePath("/laktat");
