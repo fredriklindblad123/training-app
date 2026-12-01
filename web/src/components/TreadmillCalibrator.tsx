@@ -18,6 +18,7 @@ import {
 import { createTreadmill, saveCalibration, saveLoadedCheck, uploadTreadmillPhoto } from "@/app/(app)/lopband/actions";
 import { resizeImage } from "@/lib/resize-image";
 import { PhotoPicker } from "@/components/BandPhoto";
+import { CameraGuide } from "@/components/CameraGuide";
 
 /* Mätningen av ett löpband, steg för steg (2026-11-28). Se lib/treadmill.ts
  * för räkningen och BeltCounter för själva varvräkningen.
@@ -283,6 +284,7 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
           ) : (
             <p className="text-sm text-[var(--foreground)]">{bandMsg}</p>
           )}
+          <CameraGuide />
           <details className="text-sm text-[var(--ink-2)]">
             <summary className="cursor-pointer">Så mäter du bandet</summary>
             <ol className="mt-2 flex list-decimal flex-col gap-1 pl-5">

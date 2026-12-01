@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { revolutionsFrom } from "@/lib/treadmill";
 import { buttonClass, primaryButtonClass } from "@/components/ui/controls";
+import { CameraGuide } from "@/components/CameraGuide";
 
 /* Räknar varv på ett löpband: tidpunkterna då kritstrecket passerar
  * (2026-11-28). Två sätt, samma utdata — räkningen sker i lib/treadmill.ts.
@@ -126,7 +127,8 @@ function CameraCounter({ seconds, onDone, onCancel }: { seconds: number; onDone:
   const plotRef = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
-  const [dir, setDir] = useState<Dir>("vertical");
+  // Sida till sida förvalt: bandet filmas från sidan (CameraGuide).
+  const [dir, setDir] = useState<Dir>("horizontal");
   const [times, setTimes] = useState<number[]>([]);
   const [fps, setFps] = useState<number | null>(null);
   const [start, setStart] = useState<number | null>(null);
@@ -295,6 +297,7 @@ function CameraCounter({ seconds, onDone, onCancel }: { seconds: number; onDone:
         <p className="text-sm text-[var(--ink-2)]">{error}</p>
       ) : (
         <>
+          <CameraGuide defaultOpen />
           <p className="text-sm text-[var(--ink-2)]">
             Ställ telefonen stadigt så att bandet syns, och tryck i bilden där strecket passerar. Välj sedan åt vilket
             håll bandet rör sig i bilden.
@@ -317,8 +320,8 @@ function CameraCounter({ seconds, onDone, onCancel }: { seconds: number; onDone:
             <span className="text-sm text-[var(--ink-2)]">Bandet rör sig</span>
             {(
               [
-                { k: "vertical", l: "upp–ner" },
                 { k: "horizontal", l: "sida till sida" },
+                { k: "vertical", l: "upp–ner" },
               ] as const
             ).map((o) => (
               <button
