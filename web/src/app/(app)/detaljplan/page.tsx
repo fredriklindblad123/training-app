@@ -235,6 +235,8 @@ function DayAddPass({
               {WORKOUT_LABELS[w]}
             </option>
           ))}
+          {/* Standardpasset laktattest (lib/lactate-test-pass.ts). */}
+          <option value="laktattest">Laktattest (stegtest)</option>
         </select>
         {blockAthletes.length > 1 && (
           <select name="scope" defaultValue="alla" className={fieldClass} aria-label="Gäller">

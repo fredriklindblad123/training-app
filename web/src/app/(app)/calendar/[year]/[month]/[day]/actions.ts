@@ -1,5 +1,7 @@
 "use server";
 
+import { insertLactateTestPass } from "@/lib/lactate-test-pass";
+
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getScopedProfile, resolveScopedUserId } from "@/lib/auth-scope";
@@ -640,4 +642,33 @@ export async function deletePlannedRepGroup(formData: FormData) {
   // löpare (/blockplan/pass), som återanvänder just de här actions —
   // utan den här raden skulle en ändring där se ut att inte hända.
   revalidatePath("/blockplan", "layout");
+}
+
+/** Standardpasset laktattest för en löpare och dag, från dagvyn
+ * (2026-12-01, begärt). Blocket som täcker dagen sätts om det finns. Passet
+ * är löparens eget (handjusterat), inte en del av blockets mönster. */
+export async function addLactateTestForDay(formData: FormData) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return;
+  const athleteId = (formData.get("athlete_id") as string) || user.id;
+  const date = formData.get("date") as string;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date ?? "")) return;
+  const { data: blocks } = await supabase
+    .from("season_blocks")
+    .select("id, start_date, end_date, season_block_athletes!inner(athlete_id)")
+    .eq("season_block_athletes.athlete_id", athleteId)
+    .lte("start_date", date)
+    .gte("end_date", date)
+    .limit(1);
+  await insertLactateTestPass(supabase, {
+    userIds: [athleteId],
+    date,
+    blockId: (blocks?.[0]?.id as string | undefined) ?? null,
+    status: "modified",
+  });
+  revalidatePath("/calendar", "layout");
+  revalidatePath("/dashboard");
 }

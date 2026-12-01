@@ -1,5 +1,7 @@
 "use server";
 
+import { insertLactateTestPass } from "@/lib/lactate-test-pass";
+
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { type RepGroupInput } from "@/lib/planning";
@@ -185,6 +187,13 @@ export async function addPassOnDate(formData: FormData) {
   const blockAthletes = await athletesForBlock(supabase, blockId);
   const targets = scope === "alla" ? blockAthletes : blockAthletes.filter((a) => a === scope);
   if (targets.length === 0) return;
+
+  // Standardpasset laktattest: titel, upplägg och stegen som repgrupper.
+  if (workoutType === "laktattest") {
+    await insertLactateTestPass(supabase, { userIds: targets, date: scheduledDate, blockId });
+    refresh();
+    return;
+  }
 
   // Slot väljs automatiskt när formuläret inte anger någon: "nytt pass" på
   // en dag som redan har ett förmiddagspass ska bli eftermiddagens, inte

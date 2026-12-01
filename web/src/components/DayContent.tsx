@@ -14,7 +14,9 @@ import { loadLactateTests } from "@/lib/lactate-tests";
 import { loadBandOptions, loadPlannedTreadmills } from "@/lib/treadmill-options";
 import { BeltForPass } from "@/components/BeltForPass";
 import { OpenOnHash } from "@/components/OpenOnHash";
-import { PlannedLactateEditor, type PlannedRep, type RepValue } from "@/components/PlannedLactateEditor";
+import { LactateTestSlot } from "@/components/LactateTestSlot";
+import { LactateTestCard } from "@/components/LactateTestCard";
+import { isLactateTestPass } from "@/lib/lactate-test-pass";
 import type { RepGroupRow } from "@/components/RepGroupEditor";
 import { LapSections, type MergedSplitRow } from "@/components/LapSections";
 import { buildLapActivities } from "@/lib/day-laps";
@@ -29,6 +31,7 @@ import {
   deletePlannedWorkout,
   updatePlannedWorkout,
   updatePlannedWorkoutForGroup,
+  addLactateTestForDay,
   addPlannedRepGroupForGroup,
   updatePlannedRepGroupForGroup,
   deletePlannedRepGroupForGroup,
@@ -215,36 +218,6 @@ export async function DayContent({
     ),
   ]);
   const dayLactate = ((await loadLactateTests(supabase, scopedUserId)) ?? []).filter((t) => t.testedOn === dateStr);
-  /* En rad per planerad intervall: "6 × 5 min" blir sex rader, med vad
-     intervallen var planerad som ("5 min @ 3:55"). */
-  const plannedRepsOf = (p: { target_pace_seconds_per_km?: number | null; planned_rep_groups?: RepGroupRow[] | null }) => {
-    const out: PlannedRep[] = [];
-    for (const g of [...(p.planned_rep_groups ?? [])].sort((a, b) => a.sort_order - b.sort_order)) {
-      const pace = g.target_pace_seconds_per_km ?? p.target_pace_seconds_per_km ?? null;
-      const what =
-        g.distance_meters && g.distance_meters > 0
-          ? `${g.distance_meters} m`
-          : g.duration_seconds && g.duration_seconds > 0
-            ? `${Math.round((g.duration_seconds / 60) * 10) / 10} min`.replace(".", ",")
-            : "";
-      const paceTxt = pace ? ` @ ${Math.floor(pace / 60)}:${String(Math.round(pace % 60)).padStart(2, "0")}` : "";
-      for (let i = 0; i < g.reps; i++) out.push({ rep: out.length + 1, planned: `${what}${paceTxt}`.trim(), plannedPace: pace });
-    }
-    return out;
-  };
-  /* Laktat per intervall: inmatat mot planen, annars inmatat i varvtabellen
-     samma dag (märkt "Rep n" i båda). */
-  const lactateByRepFor = (plannedId: string): Record<number, RepValue> => {
-    const t =
-      dayLactate.find((x) => x.kind === "pass" && x.plannedWorkoutId === plannedId) ??
-      dayLactate.find((x) => x.kind === "pass" && x.activity != null);
-    const out: Record<number, RepValue> = {};
-    for (const smp of t?.samples ?? []) {
-      const m = smp.label?.match(/^Rep (\d+)$/);
-      if (m) out[Number(m[1])] = { speedKmh: smp.speedKmh, heartRate: smp.heartRate, mmol: smp.lactateMmol, rpe: smp.rpe };
-    }
-    return out;
-  };
 
   const manualActivities = (activities ?? []).filter((a) => a.source === "manual");
   const hasOutcome = garminActivities.length > 0 || manualActivities.length > 0;
@@ -292,7 +265,10 @@ export async function DayContent({
     })
     .filter((r) => r !== null);
 
-  const plannedTest = (plannedWorkouts ?? []).find((p) => p.workout_type === "test") ?? null;
+  // Fälttestet (30 min). Ett planerat laktattest har samma typ men egen
+  // inmatning vid passet (lib/lactate-test-pass.ts).
+  const plannedTest =
+    (plannedWorkouts ?? []).find((p) => p.workout_type === "test" && !isLactateTestPass(p as { workout_type: string; title: string | null })) ?? null;
   const testActivity =
     plannedTest && garminActivities.length > 0
       ? garminActivities.reduce((best, a) =>
@@ -591,17 +567,33 @@ export async function DayContent({
                       )}
                     </>
                   )}
-                  {/* Laktat per planerad intervall (2026-12-01, begärt):
-                      planens repgrupper utfällda till en rad per intervall. */}
-                  {p && plannedRepsOf(p).length > 0 && (
-                    <PlannedLactateEditor
-                      plannedId={p.id as string}
-                      reps={plannedRepsOf(p)}
-                      existing={lactateByRepFor(p.id as string)}
-                      defaultSurface={(p.on_treadmill || p.treadmill_id) ? "lopband" : "bana_ute"}
-                      defaultAnalyzer={dayLactate.find((t) => t.plannedWorkoutId === p.id)?.analyzer ?? null}
-                    />
-                  )}
+                  {/* Planerat laktattest (lib/lactate-test-pass.ts): testets
+                      värden vid passet. Garmin-passet ovan är det genomförda
+                      passet; testet sparas för sig och syns på Laktat-sidan. */}
+                  {p && isLactateTestPass(p as { workout_type: string; title: string | null }) && (() => {
+                    const test = dayLactate.find((t) => t.kind === "steg" && t.plannedWorkoutId === p.id);
+                    if (test) return <LactateTestCard test={test} zoneSet={null} canDelete />;
+                    const groups = [...(((p as { planned_rep_groups?: RepGroupRow[] | null }).planned_rep_groups) ?? [])].sort((a, b) => a.sort_order - b.sort_order);
+                    const steps = groups.flatMap((g, gi) =>
+                      Array.from({ length: g.reps }, (_, k) => ({
+                        label: `Steg ${gi + k + 1}`,
+                        speed: g.target_pace_seconds_per_km ? (3600 / g.target_pace_seconds_per_km).toFixed(1).replace(".", ",") : "",
+                      })),
+                    ).map((st, n) => ({ ...st, label: `Steg ${n + 1}` }));
+                    return (
+                      <LactateTestSlot
+                        plannedId={p.id as string}
+                        athlete={scopedUserId}
+                        date={dateStr}
+                        activityId={sess?.dominantActivity.id ?? null}
+                        activities={garminActivities.map((a) => ({ id: a.id as string, name: (a.name as string | null) ?? null, date: dateStr }))}
+                        treadmills={dayBands.map((b) => ({ id: b.id, name: b.name, calibrated: true }))}
+                        defaultTreadmill={(p.treadmill_id as string | null) ?? null}
+                        steps={steps}
+                        stepMinutes={groups[0]?.duration_seconds ? groups[0].duration_seconds / 60 : null}
+                      />
+                    );
+                  })()}
                 </div>
               );
             })}
@@ -721,6 +713,14 @@ export async function DayContent({
               <p className="text-xs text-[var(--ink-3)]">
                 Ändringar här gäller bara den här löparens pass. Ändra i blocket för att ändra passet för hela gruppen.
               </p>
+              {/* Standardpasset laktattest (2026-12-01, begärt). */}
+              <form action={addLactateTestForDay}>
+                <input type="hidden" name="athlete_id" value={scopedUserId} />
+                <input type="hidden" name="date" value={dateStr} />
+                <button type="submit" className="self-start rounded-md border border-[var(--line)] px-2.5 py-1 text-sm text-[var(--ink-2)] hover:text-[var(--foreground)]">
+                  Lägg in laktattest (stegtest)
+                </button>
+              </form>
           <PlannedSessions
             planned={(plannedWorkouts ?? []) as PlannedRow[]}
             updateAction={updatePlannedWorkout}
@@ -801,16 +801,9 @@ export async function DayContent({
             {t.samples.map((x) => x.lactateMmol.toLocaleString("sv-SE", { minimumFractionDigits: 1 })).join(" · ")} mmol/l
           </p>
         ))}
-        {((plannedWorkouts ?? []) as { planned_rep_groups?: RepGroupRow[] | null }[]).some((p) => plannedRepsOf(p).length > 0) ? (
-          <p className="text-sm text-[var(--ink-2)]">Laktat per intervall läggs in vid passet ovan.</p>
-        ) : (
-          <Link
-            href={`/laktat/ny?typ=pass&datum=${dateStr}${daySessions[0]?.dominantActivity?.id ? `&aktivitet=${daySessions[0].dominantActivity.id}` : ""}&athlete=${scopedUserId}`}
-            className="self-start text-sm text-[var(--ink-2)] underline underline-offset-2"
-          >
-            Lägg in laktat från passet
-          </Link>
-        )}
+        <p className="text-sm text-[var(--ink-2)]">
+          Laktat mitt i ett pass läggs in i varvtabellen, på det varv det togs. Ett planerat laktattest fylls i vid passet.
+        </p>
         {dayLactate.length > 0 && (
           <Link href={`/laktat?athlete=${scopedUserId}`} className="self-start text-sm text-[var(--ink-2)] underline underline-offset-2">
             Alla laktattester

@@ -54,7 +54,18 @@ export function LactateTestForm({
   activities,
   treadmills,
   defaultTreadmill,
+  plannedWorkoutId = null,
+  initialSteps = null,
+  initialStepMinutes = null,
+  onDone = null,
 }: {
+  /** Inbäddat vid ett planerat laktattest (dagvyn): testet kopplas till
+   * passet, stegen förifylls ur planen och formuläret stängs när det
+   * sparats i stället för att gå till Laktat-sidan. */
+  plannedWorkoutId?: string | null;
+  initialSteps?: { label: string; speed: string }[] | null;
+  initialStepMinutes?: number | null;
+  onDone?: (() => void) | null;
   athlete: string | null;
   initialKind: Kind;
   initialDate: string;
@@ -71,8 +82,14 @@ export function LactateTestForm({
   const [incline, setIncline] = useState(String(STEP_PROTOCOL.inclinePct));
   const [treadmillId, setTreadmillId] = useState(defaultTreadmill ?? "");
   const [analyzer, setAnalyzer] = useState(ANALYZERS[0]);
-  const [stepMin, setStepMin] = useState(String(STEP_PROTOCOL.stepMinutes));
-  const [rows, setRows] = useState<Row[]>(initialKind === "steg" ? stegRows() : passRows());
+  const [stepMin, setStepMin] = useState(String(initialStepMinutes ?? STEP_PROTOCOL.stepMinutes));
+  const [rows, setRows] = useState<Row[]>(
+    initialSteps
+      ? [emptyRow("Vila"), ...initialSteps.map((st) => ({ ...emptyRow(st.label), speed: st.speed }))]
+      : initialKind === "steg"
+        ? stegRows()
+        : passRows(),
+  );
   const [lt, setLt] = useState({ lt1Hr: "", lt1Speed: "", lt2Hr: "", lt2Speed: "" });
   const [useAsThresholds, setUseAsThresholds] = useState(false);
   const [note, setNote] = useState("");
@@ -137,8 +154,14 @@ export function LactateTestForm({
         note,
         useAsThresholds: kind === "steg" && useAsThresholds,
         samples,
+        plannedWorkoutId,
       });
       if (!res.ok) return setError(res.error);
+      if (onDone) {
+        onDone();
+        router.refresh();
+        return;
+      }
       router.push(athlete ? `/laktat?athlete=${athlete}` : "/laktat");
       router.refresh();
     });
@@ -149,15 +172,17 @@ export function LactateTestForm({
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Typ av test">
-        {(["steg", "pass"] as const).map((k) => (
-          <button key={k} type="button" aria-pressed={kind === k} className={pill(kind === k)} onClick={() => switchKind(k)}>
-            {k === "steg" ? "Stegtest" : "Under ett pass"}
-          </button>
-        ))}
-      </div>
+      {!plannedWorkoutId && (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Typ av test">
+          {(["steg", "pass"] as const).map((k) => (
+            <button key={k} type="button" aria-pressed={kind === k} className={pill(kind === k)} onClick={() => switchKind(k)}>
+              {k === "steg" ? "Stegtest" : "Under ett pass"}
+            </button>
+          ))}
+        </div>
+      )}
 
-      {kind === "steg" && (
+      {kind === "steg" && !plannedWorkoutId && (
         <div className="flex flex-col gap-1 rounded-[10px] px-3 py-2.5 text-sm text-[var(--ink-2)]" style={{ backgroundColor: "var(--surface-insight)" }}>
           <span className="font-semibold text-[var(--foreground)]">Samma upplägg som testet 29/9</span>
           <span>
@@ -329,7 +354,7 @@ export function LactateTestForm({
         <button type="button" className={primaryButtonClass} disabled={pending} onClick={submit}>
           {pending ? "Sparar…" : "Spara testet"}
         </button>
-        <button type="button" className={buttonClass} onClick={() => router.back()}>
+        <button type="button" className={buttonClass} onClick={() => (onDone ? onDone() : router.back())}>
           Avbryt
         </button>
       </div>

@@ -69,11 +69,7 @@ export function buildLapActivities(
 }
 
 function lactateFor(activityId: string, tests: LactateTest[]): LapActivity["lactate"] {
-  // Inmatat i varvtabellen för aktiviteten, annars mot dagens planerade
-  // pass (PlannedLactateEditor) — båda märkta "Rep n".
-  const t =
-    tests.find((x) => x.kind === "pass" && x.activity?.id === activityId) ??
-    tests.find((x) => x.kind === "pass" && x.activity == null && x.plannedWorkoutId != null);
+  const t = tests.find((x) => x.kind === "pass" && x.activity?.id === activityId);
   if (!t) return null;
   const byRep: NonNullable<LapActivity["lactate"]>["byRep"] = {};
   const bySplit: NonNullable<LapActivity["lactate"]>["bySplit"] = {};
