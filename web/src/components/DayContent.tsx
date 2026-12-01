@@ -577,8 +577,8 @@ export async function DayContent({
                             const test = dayLactate.find((t) => t.kind === "steg" && t.plannedWorkoutId === p.id);
                             if (test) return <LactateTestCard test={test} zoneSet={null} canDelete />;
                             const groups = [...(((p as { planned_rep_groups?: RepGroupRow[] | null }).planned_rep_groups) ?? [])].sort((a, b) => a.sort_order - b.sort_order);
-                            // Farten förifylld med vad bandet ska ställas på, och
-                            // stegets mål i båda enheterna (2026-12-01, begärt).
+                            // Verklig fart förifylld, stegets mål i båda enheterna
+                            // och vad bandet ska ställas på (2026-12-01, begärt).
                             const belt = dayBands.find((b) => b.id === p.treadmill_id) ?? null;
                             const steps = groups.flatMap((g) =>
                               Array.from({ length: g.reps }, () => {
@@ -588,7 +588,7 @@ export async function DayContent({
                                 const set = belt ? setKmhFor(belt.calibration, kmh) : kmh;
                                 const pace = `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}/km`;
                                 return {
-                                  speed: set.toFixed(1).replace(".", ","),
+                                  speed: kmh.toFixed(1).replace(".", ","),
                                   target: `${kmh.toFixed(1).replace(".", ",")} km/h · ${pace}${belt ? ` · bandet ${set.toFixed(1).replace(".", ",")}` : ""}`,
                                 };
                               }),
@@ -600,7 +600,7 @@ export async function DayContent({
                                 date={dateStr}
                                 activityId={sess?.dominantActivity.id ?? null}
                                 activities={garminActivities.map((a) => ({ id: a.id as string, name: (a.name as string | null) ?? null, date: dateStr }))}
-                                treadmills={dayBands.map((b) => ({ id: b.id, name: b.name, calibrated: true }))}
+                                treadmills={dayBands.map((b) => ({ id: b.id, name: b.name, calibrated: true, calibration: b.calibration }))}
                                 defaultTreadmill={(p.treadmill_id as string | null) ?? null}
                                 steps={steps}
                                 stepMinutes={groups[0]?.duration_seconds ? groups[0].duration_seconds / 60 : null}

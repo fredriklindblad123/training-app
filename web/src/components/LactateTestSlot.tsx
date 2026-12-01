@@ -1,5 +1,6 @@
 "use client";
 
+import type { Calibration } from "@/lib/treadmill";
 import { LactateTestForm } from "@/components/LactateTestForm";
 
 /* Planerat laktattest i dagvyn: stegtabellen visas direkt under "Laktattestet"
@@ -14,7 +15,7 @@ export function LactateTestSlot(props: {
   date: string;
   activityId: string | null;
   activities: { id: string; name: string | null; date: string }[];
-  treadmills: { id: string; name: string; calibrated: boolean }[];
+  treadmills: { id: string; name: string; calibrated: boolean; calibration: Calibration }[];
   defaultTreadmill: string | null;
   steps: { label: string; speed: string; target: string | null }[];
   stepMinutes: number | null;

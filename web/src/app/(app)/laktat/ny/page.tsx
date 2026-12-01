@@ -4,6 +4,7 @@ import { getViewMode } from "@/lib/view-mode";
 import { addDays, toDateKey } from "@/lib/planning";
 import { PageHeader } from "@/components/ui/Page";
 import { LactateTestForm } from "@/components/LactateTestForm";
+import { loadBandOptions } from "@/lib/treadmill-options";
 
 /* Nytt laktattest (2026-11-29): stegtest eller laktat från ett pass. Kan
  * öppnas från dagvyn med passet förvalt (?typ=pass&datum=…&aktivitet=…). */
@@ -33,6 +34,7 @@ export default async function NyttLaktattest({
     supabase.from("treadmills").select("id, name").order("name"),
     supabase.from("treadmill_calibrations").select("treadmill_id"),
   ]);
+  const bandOptions = await loadBandOptions(supabase);
   const calibrated = new Set(((cals ?? []) as { treadmill_id: string }[]).map((c) => c.treadmill_id));
 
   return (
@@ -51,7 +53,11 @@ export default async function NyttLaktattest({
           name: a.name,
           date: new Date(a.start_time).toLocaleDateString("sv-SE", { timeZone: "Europe/Stockholm" }),
         }))}
-        treadmills={((bands ?? []) as { id: string; name: string }[]).map((b) => ({ ...b, calibrated: calibrated.has(b.id) }))}
+        treadmills={((bands ?? []) as { id: string; name: string }[]).map((b) => ({
+          ...b,
+          calibrated: calibrated.has(b.id),
+          calibration: bandOptions.find((o) => o.id === b.id)?.calibration ?? null,
+        }))}
         defaultTreadmill={null}
       />
     </div>

@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { buttonClass, fieldClass, primaryButtonClass, textareaClass } from "@/components/ui/controls";
 import { ANALYZERS, STEP_PROTOCOL, SURFACE_LABELS } from "@/lib/lactate-tests";
-import { parseBeltSpeed } from "@/lib/treadmill";
+import { parseBeltSpeed, setKmhFor, type Calibration } from "@/lib/treadmill";
 import { saveLactateTest, type SampleInput } from "@/app/(app)/laktat/actions";
 
 /* Formuläret för ett nytt laktattest (2026-11-29).
@@ -14,12 +14,12 @@ import { saveLactateTest, type SampleInput } from "@/app/(app)/laktat/actions";
  * värdet användbart, och tomma rader hoppas över.
  *
  * Farten skrivs som min/km ("4:00") eller km/h ("15,0"), samma tolkning som
- * löpbandsmätningen. På löpband är det bandets visade fart; är bandet mätt
+ * löpbandsmätningen. Det är verklig fart (2026-12-01); är bandet mätt
  * räknas den om till verklig fart när testet sparas. */
 
 type Kind = "steg" | "pass";
 type Surface = "lopband" | "bana_ute" | "bana_inne" | "vag";
-type Row = { label: string; speed: string; hr: string; mmol: string; rpe: string; target?: string | null };
+type Row = { label: string; speed: string; hr: string; mmol: string; rpe: string; target?: string | null; planned?: string };
 
 const kmhTxt = (k: number) => k.toFixed(1).replace(".", ",");
 const paceTxt = (k: number) => {
@@ -75,7 +75,7 @@ export function LactateTestForm({
    * passet, stegen förifylls ur planen och formuläret stängs när det
    * sparats i stället för att gå till Laktat-sidan. */
   plannedWorkoutId?: string | null;
-  /** speed: vad bandet ska visa; target: stegets planerade fart i text. */
+  /** speed: stegets verkliga fart; target: stegets planerade fart i text. */
   initialSteps?: { label: string; speed: string; target?: string | null }[] | null;
   initialStepMinutes?: number | null;
   onDone?: (() => void) | null;
@@ -84,7 +84,7 @@ export function LactateTestForm({
   initialDate: string;
   initialActivity: string | null;
   activities: { id: string; name: string | null; date: string }[];
-  treadmills: { id: string; name: string; calibrated: boolean }[];
+  treadmills: { id: string; name: string; calibrated: boolean; calibration?: Calibration | null }[];
   defaultTreadmill: string | null;
 }) {
   const router = useRouter();
@@ -98,7 +98,7 @@ export function LactateTestForm({
   const [stepMin, setStepMin] = useState(String(initialStepMinutes ?? STEP_PROTOCOL.stepMinutes));
   const [rows, setRows] = useState<Row[]>(
     initialSteps
-      ? [emptyRow("Vila"), ...initialSteps.map((st) => ({ ...emptyRow(st.label), speed: st.speed, target: st.target ?? null }))]
+      ? [emptyRow("Vila"), ...initialSteps.map((st) => ({ ...emptyRow(st.label), speed: st.speed, target: st.target ?? null, planned: st.speed }))]
       : initialKind === "steg"
         ? stegRows()
         : passRows(),
@@ -191,14 +191,18 @@ export function LactateTestForm({
       <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
         <div className="grid grid-cols-4 gap-1.5 text-xs text-[var(--ink-3)]">
-          <span>{band?.calibrated ? "Fart på bandet" : "Fart"}</span>
+          <span>Fart</span>
           <span>Puls</span>
           <span>Laktat</span>
           <span>Borg</span>
         </div>
         {rows.map((r, i) => {
           const rest = r.label === "Vila";
-          const other = rest ? null : otherUnit(r.speed);
+          // Stegets rubrik visar planen; under fältet bara när farten ändrats.
+          const changed = !rest && r.speed.trim() !== (r.planned ?? "").trim();
+          const other = changed ? otherUnit(r.speed) : null;
+          const v = !changed || !r.speed.trim() ? null : parseBeltSpeed(r.speed);
+          const beltSet = v && band?.calibration ? setKmhFor(band.calibration, v.kmh) : null;
           return (
             <div key={i} className="flex flex-col gap-1 border-t border-[var(--line)] py-2 first:border-t-0">
               <span className="tabular text-sm">
@@ -217,8 +221,9 @@ export function LactateTestForm({
                     className={`${fieldClass} w-full min-w-0`}
                   />
                   {other && <span className="tabular text-xs text-[var(--ink-3)]">{other}</span>}
+                  {beltSet && <span className="tabular text-xs text-[var(--ink-3)]">bandet {kmhTxt(beltSet)}</span>}
                 </div>
-                <input value={r.hr} onChange={(e) => setRow(i, { hr: e.target.value })} inputMode="numeric" aria-label={`Puls, ${r.label}`} className={`${fieldClass} w-full min-w-0`} />
+                <input value={r.hr} onChange={(e) => setRow(i, { hr: e.target.value })} inputMode="numeric" placeholder="puls" aria-label={`Puls, ${r.label}`} className={`${fieldClass} w-full min-w-0`} />
                 <input value={r.mmol} onChange={(e) => setRow(i, { mmol: e.target.value })} inputMode="decimal" placeholder="mmol" aria-label={`Laktat, ${r.label}`} className={`${fieldClass} w-full min-w-0`} />
                 <input value={r.rpe} onChange={(e) => setRow(i, { rpe: e.target.value })} inputMode="numeric" placeholder="6–20" aria-label={`Borg, ${r.label}`} className={`${fieldClass} w-full min-w-0`} />
               </div>
@@ -234,8 +239,8 @@ export function LactateTestForm({
         </button>
         <p className="text-xs text-[var(--ink-3)]">
           {band?.calibrated
-            ? `Farten är förifylld med vad ${band.name} ska ställas på; ändra om bandet stod på något annat. Den räknas om till verklig fart när testet sparas.`
-            : "Fart som min/km (4:00) eller km/h (15,0)."}{" "}
+            ? `Farten är verklig fart, förifylld med stegets planerade. Under står vad ${band.name} ska ställas på för den.`
+            : "Verklig fart, som min/km (4:00) eller km/h (15,0)."}{" "}
           Laktat i mmol/l, Borg 6–20. Steg utan laktat hoppas över.
         </p>
       </div>
@@ -335,8 +340,8 @@ export function LactateTestForm({
             </label>
             <p className="col-span-2 text-xs text-[var(--ink-3)]">
               {band?.calibrated
-                ? `Skriv farten som bandet visar. Den räknas om till verklig fart med mätningen av ${band.name}.`
-                : "Skriv farten som bandet visar. Utan ett mätt band sparas den som den är."}
+                ? `Skriv verklig fart. Vad ${band.name} ska ställas på räknas fram med bandets mätning.`
+                : "Skriv verklig fart. Utan ett mätt band är det bandets visade fart, som kan avvika."}
             </p>
           </div>
         )}
@@ -451,8 +456,8 @@ export function LactateTestForm({
             </label>
             <p className="col-span-2 text-xs text-[var(--ink-3)]">
               {band?.calibrated
-                ? `Skriv farten som bandet visar. Den räknas om till verklig fart med mätningen av ${band.name}.`
-                : "Skriv farten som bandet visar. Utan ett mätt band sparas den som den är."}
+                ? `Skriv verklig fart. Vad ${band.name} ska ställas på räknas fram med bandets mätning.`
+                : "Skriv verklig fart. Utan ett mätt band är det bandets visade fart, som kan avvika."}
             </p>
           </div>
         )}
@@ -495,9 +500,9 @@ export function LactateTestForm({
               aria-label="Fart"
               className={fieldClass}
             />
-            <input value={r.hr} onChange={(e) => setRow(i, { hr: e.target.value })} inputMode="numeric" aria-label="Puls" className={fieldClass} />
+            <input value={r.hr} onChange={(e) => setRow(i, { hr: e.target.value })} inputMode="numeric" placeholder="puls" aria-label="Puls" className={fieldClass} />
             <input value={r.mmol} onChange={(e) => setRow(i, { mmol: e.target.value })} inputMode="decimal" placeholder="mmol" aria-label="Laktat, mmol/l" className={fieldClass} />
-            <input value={r.rpe} onChange={(e) => setRow(i, { rpe: e.target.value })} inputMode="numeric" aria-label="Borg 6–20" className={fieldClass} />
+            <input value={r.rpe} onChange={(e) => setRow(i, { rpe: e.target.value })} inputMode="numeric" placeholder="6–20" aria-label="Borg 6–20" className={fieldClass} />
           </div>
         ))}
         <button
@@ -510,7 +515,7 @@ export function LactateTestForm({
           {kind === "steg" ? "Ett steg till" : "Ett stick till"}
         </button>
         <p className="text-xs text-[var(--ink-3)]">
-          Fart som min/km (4:00) eller km/h (15,0). Laktat i mmol/l. Borg (6–20) är frivillig. Rader utan laktat hoppas över.
+          Verklig fart som min/km (4:00) eller km/h (15,0). Laktat i mmol/l. Borg (6–20) är frivillig. Rader utan laktat hoppas över.
         </p>
       </div>
 

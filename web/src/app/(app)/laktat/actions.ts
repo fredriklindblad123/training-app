@@ -3,12 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getScopedProfile, resolveScopedUserId } from "@/lib/auth-scope";
-import { actualKmh } from "@/lib/treadmill";
+import { setKmhFor } from "@/lib/treadmill";
 
 export type SampleInput = {
   label: string | null;
   offsetSeconds: number | null;
-  /** Farten som angavs: bandets visade fart på ett löpband, annars verklig. */
+  /** Verklig fart (2026-12-01, begärt: "det som ska loggas är verklig fart"). */
   speedKmh: number | null;
   heartRate: number | null;
   lactateMmol: number;
@@ -57,7 +57,8 @@ export async function saveLactateTest(input: LactateTestInput): Promise<{ ok: tr
     return { ok: false, error: "Aerob tröskel ska ligga under anaerob." };
   }
 
-  // Löpband med mätt band: farten räknas om till verklig fart.
+  // Farten anges som verklig fart. Med ett mätt band sparas också vad
+  // bandet skulle ställas på för den (belt_speed_kmh).
   let calibration: { slope: number; intercept: number; loadedFactor: number | null } | null = null;
   if (input.surface === "lopband" && input.treadmillId) {
     const { data: cal } = await supabase
@@ -75,7 +76,6 @@ export async function saveLactateTest(input: LactateTestInput): Promise<{ ok: tr
       };
     }
   }
-  const real = (k: number | null) => (k == null ? null : calibration ? actualKmh(calibration, k) : k);
 
   const { data: test, error } = await supabase
     .from("lactate_tests")
@@ -89,9 +89,9 @@ export async function saveLactateTest(input: LactateTestInput): Promise<{ ok: tr
       analyzer: input.analyzer,
       activity_id: input.activityId,
       lt1_hr: input.lt1Hr,
-      lt1_speed_kmh: real(input.lt1SpeedKmh),
+      lt1_speed_kmh: input.lt1SpeedKmh,
       lt2_hr: input.lt2Hr,
-      lt2_speed_kmh: real(input.lt2SpeedKmh),
+      lt2_speed_kmh: input.lt2SpeedKmh,
       note: input.note?.trim() || null,
       planned_workout_id: input.plannedWorkoutId ?? null,
     })
@@ -106,8 +106,8 @@ export async function saveLactateTest(input: LactateTestInput): Promise<{ ok: tr
       seq: i,
       label: s.label?.trim() || null,
       offset_seconds: s.offsetSeconds,
-      speed_kmh: real(s.speedKmh),
-      belt_speed_kmh: calibration ? s.speedKmh : null,
+      speed_kmh: s.speedKmh,
+      belt_speed_kmh: calibration && s.speedKmh != null ? Math.round(setKmhFor(calibration, s.speedKmh) * 10) / 10 : null,
       heart_rate: s.heartRate,
       lactate_mmol: s.lactateMmol,
       rpe: s.rpe,
