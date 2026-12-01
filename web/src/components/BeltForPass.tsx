@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { fieldClass } from "@/components/ui/controls";
-import { kmhToPace, paceToKmh, parseBeltSpeed, setKmhFor } from "@/lib/treadmill";
+import { kmhToPace, paceToKmh, setKmhFor } from "@/lib/treadmill";
 import type { BandOption } from "@/lib/treadmill-options";
 import { setPlannedTreadmill } from "@/app/(app)/lopband/actions";
 import { TREADMILL_TEXT } from "@/components/TreadmillBadge";
