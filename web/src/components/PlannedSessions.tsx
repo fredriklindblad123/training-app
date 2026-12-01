@@ -89,7 +89,11 @@ export function PlannedSessions({
   updateRepGroupAction,
   deleteRepGroupAction,
   bands = [],
+  embedded = false,
 }: {
+  /** Inuti passkortet i dagvyn (2026-12-01): bara formuläret, utan egen
+   * rubrikrad och beskrivning — de står redan i kortet. */
+  embedded?: boolean;
   planned: PlannedRow[];
   /** Mätta band att välja för ett löpbandspass. */
   bands?: { id: string; name: string; calibration?: Calibration }[];
@@ -134,7 +138,7 @@ export function PlannedSessions({
           QUALITY_WORKOUT_TYPES.includes(p.workout_type as WorkoutType) || repGroups.length > 0;
 
         return (
-        <details key={p.id} className="rounded-lg border border-[var(--line)] bg-[var(--surface)]">
+        <Wrap key={p.id} embedded={embedded}>
           {/* Raden följer prototypens listrad: färgstapel i full höjd till
               vänster, passets namn överst och detaljerna under i dämpad text,
               etiketterna högerställda. Låg tidigare som allt på EN baslinje
@@ -145,7 +149,7 @@ export function PlannedSessions({
               Stapeln bär kategorin i full höjd i stället för en prick, av
               samma skäl som i Swatch: en prick vid en tvåradig rad svävar vid
               den översta raden och ser ut att höra till bara den. */}
-          <summary className="flex cursor-pointer items-stretch gap-3 p-3 text-sm">
+          {!embedded && <summary className="flex cursor-pointer items-stretch gap-3 p-3 text-sm">
             <span
               className="w-[3px] shrink-0 self-stretch rounded-full"
               style={{
@@ -192,7 +196,7 @@ export function PlannedSessions({
                 {p.season_blocks.name}
               </span>
             )}
-          </summary>
+          </summary>}
 
           {/* Tränarens text till löparen, synlig utan att fälla ut
               redigeringsformuläret (2026-09-15).
@@ -201,7 +205,7 @@ export function PlannedSessions({
               bara syns för den som öppnar ett formulär och tittar i en
               textruta når inte löparen, vilket är hela syftet med att skriva
               den. */}
-          {(p.description ?? "").trim() && (
+          {!embedded && (p.description ?? "").trim() && (
             <p className="border-t border-[var(--line)] px-3 py-2 text-sm whitespace-pre-line text-[var(--ink-2)]">
               {p.description}
             </p>
@@ -345,9 +349,18 @@ export function PlannedSessions({
               Ta bort
             </button>
           </form>
-        </details>
+        </Wrap>
         );
       })}
     </div>
+  );
+}
+
+/** Hopfällbart kort i listan, eller ett vanligt block inbäddat i passkortet. */
+function Wrap({ embedded, children }: { embedded: boolean; children: React.ReactNode }) {
+  return embedded ? (
+    <div className="flex flex-col">{children}</div>
+  ) : (
+    <details className="rounded-lg border border-[var(--line)] bg-[var(--surface)]">{children}</details>
   );
 }

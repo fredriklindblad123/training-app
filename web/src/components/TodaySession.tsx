@@ -323,8 +323,8 @@ export function TodaySession({
           .map(({ plan }) => (
             <div key={plan!.id} className="flex flex-col gap-2 border-t border-[var(--line)] px-4 py-3">
               {/* Löparen justerar sitt eget pass i dagvyn (2026-11-29). */}
-              <a href={`${href}#andra-dagen`} className="self-start text-sm text-[var(--ink-2)] underline underline-offset-2">
-                Justera passet
+              <a href={`${href}#pass-${plan!.id}`} className="self-start text-sm text-[var(--ink-2)] underline underline-offset-2">
+                Passets innehåll
               </a>
               <BeltForPass
                 plannedId={plan!.id}

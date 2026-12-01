@@ -490,11 +490,6 @@ export async function DayContent({
                               ? "Planerat"
                               : "Planerat · inte gjort ännu"}
                       </span>
-                      {planStatus !== "missed" && p.workout_type !== "rest" && (
-                        <a href="#andra-dagen" className="mt-1 self-start pl-4 text-sm text-[var(--ink-2)] underline underline-offset-2">
-                          Justera passet
-                        </a>
-                      )}
                       {planStatus !== "missed" && p.workout_type !== "strength" && p.workout_type !== "rest" && (
                         <div className="mt-2 pl-4">
                           <BeltForPass
@@ -566,6 +561,27 @@ export async function DayContent({
                         </details>
                       )}
                     </>
+                  )}
+                  {/* Passets innehåll (2026-12-01, begärt): beskrivningen och
+                      intervallerna att läsa, och längst ner Ändra passet.
+                      Ersätter "Justera passet" och den planerade delen av
+                      Ändra dagen, som sa samma sak två gånger. */}
+                  {p && p.workout_type !== "rest" && (
+                    <PassContents
+                      p={p as unknown as PlannedRow & { target_pace_seconds_per_km?: number | null }}
+                      editor={
+                        <PlannedSessions
+                          embedded
+                          planned={[p] as PlannedRow[]}
+                          updateAction={updatePlannedWorkout}
+                          deleteAction={deletePlannedWorkout}
+                          addRepGroupAction={addPlannedRepGroup}
+                          updateRepGroupAction={updatePlannedRepGroup}
+                          deleteRepGroupAction={deletePlannedRepGroup}
+                          bands={dayBands.map((b) => ({ id: b.id, name: b.name, calibration: b.calibration }))}
+                        />
+                      }
+                    />
                   )}
                   {/* Planerat laktattest (lib/lactate-test-pass.ts): testets
                       värden vid passet. Garmin-passet ovan är det genomförda
@@ -699,7 +715,22 @@ export async function DayContent({
         )}
       </section>
 
+      {/* Laktattest som eget pass (2026-12-01): inte kopplat till dagens
+          planerade pass, utan ett nytt pass samma dag. */}
+      {includePlanned && (
+        <form action={addLactateTestForDay} className="-mt-3">
+          <input type="hidden" name="athlete_id" value={scopedUserId} />
+          <input type="hidden" name="date" value={dateStr} />
+          <button type="submit" className="text-sm text-[var(--ink-2)] underline underline-offset-2 hover:text-[var(--foreground)]">
+            + Lägg till laktattest (eget pass)
+          </button>
+        </form>
+      )}
+
       {/* ---------------- Ändra ---------------- */}
+      {((plannedWorkouts ?? []) as { id: string }[]).map((pw) => (
+        <OpenOnHash key={pw.id} id={`pass-${pw.id}`} />
+      ))}
       <OpenOnHash id="andra-dagen" />
       <details id="andra-dagen" className={`group scroll-mt-20 ${card}`}>
         <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 font-semibold text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
@@ -707,31 +738,6 @@ export async function DayContent({
           <span aria-hidden className="text-[var(--ink-3)] transition-transform group-open:rotate-90">›</span>
         </summary>
         <div className="flex flex-col gap-5 border-t border-[var(--line)] p-4">
-          {includePlanned && (
-            <div className="flex flex-col gap-2">
-              <span className={eyebrow}>Planerat pass</span>
-              <p className="text-xs text-[var(--ink-3)]">
-                Ändringar här gäller bara den här löparens pass. Ändra i blocket för att ändra passet för hela gruppen.
-              </p>
-              {/* Standardpasset laktattest (2026-12-01, begärt). */}
-              <form action={addLactateTestForDay}>
-                <input type="hidden" name="athlete_id" value={scopedUserId} />
-                <input type="hidden" name="date" value={dateStr} />
-                <button type="submit" className="self-start rounded-md border border-[var(--line)] px-2.5 py-1 text-sm text-[var(--ink-2)] hover:text-[var(--foreground)]">
-                  Lägg in laktattest (stegtest)
-                </button>
-              </form>
-          <PlannedSessions
-            planned={(plannedWorkouts ?? []) as PlannedRow[]}
-            updateAction={updatePlannedWorkout}
-            deleteAction={deletePlannedWorkout}
-            addRepGroupAction={addPlannedRepGroup}
-            updateRepGroupAction={updatePlannedRepGroup}
-            deleteRepGroupAction={deletePlannedRepGroup}
-            bands={dayBands.map((b) => ({ id: b.id, name: b.name, calibration: b.calibration }))}
-          />
-            </div>
-          )}
           {garminActivities.length > 0 && (
             <div className="flex flex-col gap-2">
               <span className={eyebrow}>Passtyp</span>
@@ -1078,5 +1084,67 @@ export async function SharedPlannedDay({
         );
       })}
     </DaySection>
+  );
+}
+
+/** Passets innehåll i dagvyn: beskrivningen, intervallerna en per rad och
+ * längst ner Ändra passet med redigeraren. Fälls ut; ändra fälls ut för sig. */
+function PassContents({
+  p,
+  editor,
+}: {
+  p: PlannedRow & { target_pace_seconds_per_km?: number | null };
+  editor: React.ReactNode;
+}) {
+  const groups = [...(p.planned_rep_groups ?? [])].sort((a, b) => a.sort_order - b.sort_order);
+  const paceTxt = (s: number | null | undefined) =>
+    s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}/km` : null;
+  const rows = groups.map((g) => {
+    const what =
+      g.distance_meters && g.distance_meters > 0
+        ? `${g.reps} × ${g.distance_meters} m`
+        : g.duration_seconds && g.duration_seconds > 0
+          ? `${g.reps} × ${String(Math.round((g.duration_seconds / 60) * 10) / 10).replace(".", ",")} min`
+          : `${g.reps} st`;
+    const pace = paceTxt(g.target_pace_seconds_per_km ?? p.target_pace_seconds_per_km);
+    const rest = g.recovery_seconds
+      ? `vila ${String(Math.round((g.recovery_seconds / 60) * 10) / 10).replace(".", ",")} min${g.recovery_kind ? ` (${g.recovery_kind === "jog" ? "jogg" : g.recovery_kind === "walk" ? "gång" : g.recovery_kind === "stand" ? "stående" : g.recovery_kind})` : ""}`
+      : null;
+    return { key: g.id, text: [what, pace ? `i ${pace}` : null, rest].filter(Boolean).join(" · "), note: g.note };
+  });
+  return (
+    <details id={`pass-${p.id}`} className="group scroll-mt-20 rounded-[10px] border border-[var(--line)]">
+      <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between px-3 text-sm text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
+        Passets innehåll{rows.length > 0 ? ` · ${groups.reduce((a, g) => a + g.reps, 0)} intervaller` : ""}
+        <span aria-hidden className="text-[var(--ink-3)] transition-transform group-open:rotate-90">›</span>
+      </summary>
+      <div className="flex flex-col gap-3 border-t border-[var(--line)] px-3 py-3 text-sm">
+        {(p.description ?? "").trim() && <p className="whitespace-pre-line text-[var(--ink-2)]">{p.description}</p>}
+        {rows.length > 0 ? (
+          <ol className="flex flex-col">
+            {rows.map((r) => (
+              <li key={r.key} className="tabular border-t border-[var(--line)] py-1.5 first:border-t-0">
+                <span className="text-[var(--foreground)]">{r.text}</span>
+                {r.note && <span className="block text-xs text-[var(--ink-3)]">{r.note}</span>}
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="text-xs text-[var(--ink-3)]">Inga intervaller inlagda för passet.</p>
+        )}
+        <details className="group/edit rounded-[10px] bg-[var(--surface-raised)]">
+          <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between px-3 text-sm font-medium text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
+            Ändra passet
+            <span aria-hidden className="text-[var(--ink-3)] transition-transform group-open/edit:rotate-90">›</span>
+          </summary>
+          <div className="flex flex-col gap-1 pb-1">
+            <p className="px-3 pt-1 text-xs text-[var(--ink-3)]">
+              Ändringar här gäller bara den här löparens pass. Ändra i blocket för att ändra passet för hela gruppen.
+            </p>
+            {editor}
+          </div>
+        </details>
+      </div>
+    </details>
   );
 }
