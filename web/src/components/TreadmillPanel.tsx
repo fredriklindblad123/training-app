@@ -81,7 +81,7 @@ export function TreadmillPanel({ bands, isCoach }: { bands: BandView[]; isCoach:
               <>
                 <p className="text-sm text-[var(--ink-2)]">
                   {deviationText(actualKmh({ ...c, loadedFactor: null }, 15), 15)} Mätt {formatDateShort(b.calibration.measuredOn)},{" "}
-                  {b.calibration.points.length} {b.calibration.points.length === 1 ? "fart" : "farter"}, bandet {b.beltLengthCm} cm.
+                  {b.calibration.points.length} {b.calibration.points.length === 1 ? "fart" : "farter"}, bandet {b.beltLengthCm.toLocaleString("sv-SE")} cm.
                 </p>
                 <p className="text-xs text-[var(--ink-3)]">
                   {c.loadedFactor != null

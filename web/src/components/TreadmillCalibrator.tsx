@@ -281,7 +281,7 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
           <p className="text-sm text-[var(--ink-2)]">
             {single
               ? "Löparen springer på bandet och någon annan mäter. En fart räcker: 3:30/km."
-              : `Bandets längd ${mode.beltLengthCm} cm.`}
+              : `Bandets längd ${mode.beltLengthCm.toLocaleString("sv-SE")} cm.`}
           </p>
         </div>
       )}
