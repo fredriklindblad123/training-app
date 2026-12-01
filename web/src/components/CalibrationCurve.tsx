@@ -9,10 +9,11 @@ import { actualKmh, kmhToPace, type Calibration, type CalibrationPoint } from "@
  * visar. Prickarna är de uppmätta farterna, linjen kalibreringen. */
 
 const W = 340;
-const H = 170;
-const PAD = { l: 34, r: 10, t: 12, b: 28 };
+const H = 190;
+// Plats överst för axelns rubrik, och till vänster för "+15 s".
+const PAD = { l: 38, r: 12, t: 26, b: 30 };
 const X_MIN = 10.5; // km/h, 5:43/km
-const X_MAX = 20.5; // km/h, 2:56/km
+const X_MAX = 24.5; // km/h, 2:27/km — ner till 2:30 (begärt 2026-12-01)
 
 function fmtPace(kmh: number): string {
   const s = Math.round(kmhToPace(kmh));
@@ -35,7 +36,12 @@ export function CalibrationCurve({ calibration, points }: { calibration: Calibra
     yMin = Math.floor(mid - 3);
     yMax = Math.ceil(mid + 3);
   }
-  // Plats under prickarna för siffrorna (bandet → mätt).
+  // Plats ovanför och under prickarna för siffrorna (bandet → mätt).
+  if (pts.length > 1) {
+    const highest = Math.max(...pts.map((p) => p[1]));
+    const needUp = (yMax - yMin) * 0.3;
+    if (yMax - highest < needUp) yMax = Math.ceil(highest + needUp);
+  }
   if (pts.length > 0) {
     const lowest = Math.min(...pts.map((p) => p[1]));
     const need = (yMax - yMin) * 0.45;
@@ -47,7 +53,9 @@ export function CalibrationCurve({ calibration, points }: { calibration: Calibra
   const step = [1, 2, 5, 10, 20, 50].find((st) => (yMax - yMin) / st <= 6) ?? 100;
   const yTicks: number[] = [];
   for (let v = Math.ceil(yMin / step) * step; v <= yMax; v += step) yTicks.push(v);
-  const xTicks = [12, 13.33, 15, 17.14, 20]; // 5:00 4:30 4:00 3:30 3:00
+  const exActual = actualKmh(empty, 15);
+  const exDiff = kmhToPace(exActual) - 240;
+  const xTicks = [12, 13.33, 15, 17.14, 20, 24]; // 5:00 4:30 4:00 3:30 3:00 2:30
 
   return (
     <figure className="flex flex-col gap-1">
@@ -56,15 +64,23 @@ export function CalibrationCurve({ calibration, points }: { calibration: Calibra
           <g key={v}>
             <line x1={PAD.l} x2={W - PAD.r} y1={y(v)} y2={y(v)} stroke="var(--line)" strokeDasharray={v === 0 ? "4 3" : undefined} strokeWidth={v === 0 ? 1.2 : 1} />
             <text x={PAD.l - 5} y={y(v) + 3} textAnchor="end" fontSize={9} fill="currentColor">
-              {v > 0 ? `+${v}` : v}
+              {v > 0 ? `+${v} s` : v < 0 ? `−${-v} s` : "0"}
             </text>
           </g>
         ))}
+        {/* Axlarnas betydelse i klartext (2026-12-01, begärt: "0 till +25
+            är otydligt"). */}
+        <text x={4} y={11} fontSize={9} fill="currentColor">
+          Sekunder per km som bandet går långsammare (+) eller fortare (−) än det visar
+        </text>
         {xTicks.map((k) => (
-          <text key={k} x={x(k)} y={H - 10} textAnchor="middle" fontSize={9} fill="currentColor">
+          <text key={k} x={x(k)} y={H - 14} textAnchor="middle" fontSize={9} fill="currentColor">
             {fmtPace(k)}
           </text>
         ))}
+        <text x={W - PAD.r} y={H - 2} textAnchor="end" fontSize={9} fill="currentColor">
+          fart som bandet visar, min/km
+        </text>
         <text x={x(X_MIN) + 2} y={y(0) - 4} fontSize={9} fill="currentColor">
           rätt fart
         </text>
@@ -95,11 +111,13 @@ export function CalibrationCurve({ calibration, points }: { calibration: Calibra
           const cx = x(p.setKmh);
           const cy = y(pts[i][1]);
           const anchor = cx > W - PAD.r - 30 ? "end" : cx < PAD.l + 30 ? "start" : "middle";
+          // Varannan ovanför pricken, så att grannarnas siffror inte krockar.
+          const above = i % 2 === 1;
           return (
             <text
               key={i}
               x={cx}
-              y={cy + 15}
+              y={above ? cy - 20 : cy + 15}
               textAnchor={anchor}
               fontSize={8.5}
               className="tabular"
@@ -117,8 +135,9 @@ export function CalibrationCurve({ calibration, points }: { calibration: Calibra
         })}
       </svg>
       <figcaption className="text-xs text-[var(--ink-3)]">
-        Bandets fart per km längs botten. Uppåt: så många sekunder per km långsammare går bandet än det visar. Vid varje
-        prick: vad bandet visade och vad mätningen gav. Streckat är linjen förlängd utanför de uppmätta farterna.
+        Läs så här: vid 4:00 på bandet ligger linjen på {exDiff >= 0 ? "+" : "−"}
+        {Math.abs(Math.round(exDiff))} s, alltså springer du {fmtPace(exActual)}/km. Vid varje prick står vad bandet
+        visade och vad mätningen gav. Streckat är linjen förlängd utanför de uppmätta farterna.
       </figcaption>
     </figure>
   );
