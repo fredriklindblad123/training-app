@@ -571,6 +571,44 @@ export async function DayContent({
                     <PassContents
                       p={p as unknown as PlannedRow & { target_pace_seconds_per_km?: number | null }}
                       belt={dayBands.find((b) => b.id === p.treadmill_id) ?? null}
+                      lactate={
+                        isLactateTestPass(p as { workout_type: string; title: string | null })
+                          ? (() => {
+                            const test = dayLactate.find((t) => t.kind === "steg" && t.plannedWorkoutId === p.id);
+                            if (test) return <LactateTestCard test={test} zoneSet={null} canDelete />;
+                            const groups = [...(((p as { planned_rep_groups?: RepGroupRow[] | null }).planned_rep_groups) ?? [])].sort((a, b) => a.sort_order - b.sort_order);
+                            // Farten förifylld med vad bandet ska ställas på, och
+                            // stegets mål i båda enheterna (2026-12-01, begärt).
+                            const belt = dayBands.find((b) => b.id === p.treadmill_id) ?? null;
+                            const steps = groups.flatMap((g) =>
+                              Array.from({ length: g.reps }, () => {
+                                const s = g.target_pace_seconds_per_km;
+                                if (!s) return { speed: "", target: null };
+                                const kmh = 3600 / s;
+                                const set = belt ? setKmhFor(belt.calibration, kmh) : kmh;
+                                const pace = `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}/km`;
+                                return {
+                                  speed: set.toFixed(1).replace(".", ","),
+                                  target: `${kmh.toFixed(1).replace(".", ",")} km/h · ${pace}${belt ? ` · bandet ${set.toFixed(1).replace(".", ",")}` : ""}`,
+                                };
+                              }),
+                            ).map((st, n) => ({ ...st, label: `Steg ${n + 1}` }));
+                            return (
+                              <LactateTestSlot
+                                plannedId={p.id as string}
+                                athlete={scopedUserId}
+                                date={dateStr}
+                                activityId={sess?.dominantActivity.id ?? null}
+                                activities={garminActivities.map((a) => ({ id: a.id as string, name: (a.name as string | null) ?? null, date: dateStr }))}
+                                treadmills={dayBands.map((b) => ({ id: b.id, name: b.name, calibrated: true }))}
+                                defaultTreadmill={(p.treadmill_id as string | null) ?? null}
+                                steps={steps}
+                                stepMinutes={groups[0]?.duration_seconds ? groups[0].duration_seconds / 60 : null}
+                              />
+                            );
+                          })()
+                          : null
+                      }
                       editor={
                         <PlannedSessions
                           embedded
@@ -585,33 +623,6 @@ export async function DayContent({
                       }
                     />
                   )}
-                  {/* Planerat laktattest (lib/lactate-test-pass.ts): testets
-                      värden vid passet. Garmin-passet ovan är det genomförda
-                      passet; testet sparas för sig och syns på Laktat-sidan. */}
-                  {p && isLactateTestPass(p as { workout_type: string; title: string | null }) && (() => {
-                    const test = dayLactate.find((t) => t.kind === "steg" && t.plannedWorkoutId === p.id);
-                    if (test) return <LactateTestCard test={test} zoneSet={null} canDelete />;
-                    const groups = [...(((p as { planned_rep_groups?: RepGroupRow[] | null }).planned_rep_groups) ?? [])].sort((a, b) => a.sort_order - b.sort_order);
-                    const steps = groups.flatMap((g, gi) =>
-                      Array.from({ length: g.reps }, (_, k) => ({
-                        label: `Steg ${gi + k + 1}`,
-                        speed: g.target_pace_seconds_per_km ? (3600 / g.target_pace_seconds_per_km).toFixed(1).replace(".", ",") : "",
-                      })),
-                    ).map((st, n) => ({ ...st, label: `Steg ${n + 1}` }));
-                    return (
-                      <LactateTestSlot
-                        plannedId={p.id as string}
-                        athlete={scopedUserId}
-                        date={dateStr}
-                        activityId={sess?.dominantActivity.id ?? null}
-                        activities={garminActivities.map((a) => ({ id: a.id as string, name: (a.name as string | null) ?? null, date: dateStr }))}
-                        treadmills={dayBands.map((b) => ({ id: b.id, name: b.name, calibrated: true }))}
-                        defaultTreadmill={(p.treadmill_id as string | null) ?? null}
-                        steps={steps}
-                        stepMinutes={groups[0]?.duration_seconds ? groups[0].duration_seconds / 60 : null}
-                      />
-                    );
-                  })()}
                 </div>
               );
             })}
@@ -1095,7 +1106,11 @@ function PassContents({
   p,
   editor,
   belt,
+  lactate = null,
 }: {
+  /** Laktattestets värden (2026-12-01, begärt): stegtabellen att fylla i,
+   * eller det sparade testet. Då är stegen läsbara där och listan behövs inte. */
+  lactate?: React.ReactNode;
   p: PlannedRow & { target_pace_seconds_per_km?: number | null };
   editor: React.ReactNode;
   /** Passets mätta löpband: vad bandet ska ställas på per intervall. */
@@ -1126,15 +1141,18 @@ function PassContents({
   return (
     <details id={`pass-${p.id}`} className="group scroll-mt-20 rounded-[10px] border border-[var(--line)]">
       <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between px-3 text-sm text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
-        Passets innehåll{rows.length > 0 ? ` · ${groups.reduce((a, g) => a + g.reps, 0)} intervaller` : ""}
+        {lactate
+          ? `Laktattestet · ${groups.reduce((a, g) => a + g.reps, 0)} steg`
+          : `Passets innehåll${rows.length > 0 ? ` · ${groups.reduce((a, g) => a + g.reps, 0)} intervaller` : ""}`}
         <span aria-hidden className="text-[var(--ink-3)] transition-transform group-open:rotate-90">›</span>
       </summary>
       <div className="flex flex-col gap-3 border-t border-[var(--line)] px-3 py-3 text-sm">
         {(p.description ?? "").trim() && <p className="whitespace-pre-line text-[var(--ink-2)]">{p.description}</p>}
-        {belt && rows.some((r) => r.beltTxt) && (
+        {lactate}
+        {!lactate && belt && rows.some((r) => r.beltTxt) && (
           <p className="text-xs text-[var(--ink-3)]">Inställningarna gäller {belt.name}, räknat med bandets mätning.</p>
         )}
-        {rows.length > 0 ? (
+        {lactate ? null : rows.length > 0 ? (
           <ol className="flex flex-col">
             {rows.map((r) => (
               <li key={r.key} className="tabular border-t border-[var(--line)] py-1.5 first:border-t-0">
@@ -1149,7 +1167,7 @@ function PassContents({
         )}
         <details className="group/edit rounded-[10px] bg-[var(--surface-raised)]">
           <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between px-3 text-sm font-medium text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
-            Ändra passet
+            {lactate ? "Ändra stegen" : "Ändra passet"}
             <span aria-hidden className="text-[var(--ink-3)] transition-transform group-open/edit:rotate-90">›</span>
           </summary>
           <div className="flex flex-col gap-1 pb-1">

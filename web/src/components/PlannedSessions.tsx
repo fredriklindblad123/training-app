@@ -14,6 +14,7 @@ import {
 import { formatDuration, formatKm } from "@/lib/format";
 import { plannedSignatureLabel, type PlannedRepGroup } from "@/lib/session-signature";
 import { RepGroupEditor, type RepGroupRow } from "@/components/RepGroupEditor";
+import { isLactateTestPass } from "@/lib/lactate-test-pass";
 import type { Calibration } from "@/lib/treadmill";
 import { primaryButtonClass, fieldClass } from "@/components/ui/controls";
 
@@ -332,6 +333,7 @@ export function PlannedSessions({
                 addAction={addRepGroupAction}
                 updateAction={updateRepGroupAction}
                 deleteAction={deleteRepGroupAction}
+                noRest={isLactateTestPass(p)}
                 belt={(() => {
                   const b = bands.find((x) => x.id === p.treadmill_id);
                   return b?.calibration ? { name: b.name, calibration: b.calibration } : null;

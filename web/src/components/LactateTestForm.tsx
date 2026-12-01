@@ -19,7 +19,19 @@ import { saveLactateTest, type SampleInput } from "@/app/(app)/laktat/actions";
 
 type Kind = "steg" | "pass";
 type Surface = "lopband" | "bana_ute" | "bana_inne" | "vag";
-type Row = { label: string; speed: string; hr: string; mmol: string; rpe: string };
+type Row = { label: string; speed: string; hr: string; mmol: string; rpe: string; target?: string | null };
+
+const kmhTxt = (k: number) => k.toFixed(1).replace(".", ",");
+const paceTxt = (k: number) => {
+  const s = Math.round(3600 / k);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+/** Den andra enheten för det som skrivits: "10,7" → "5:36/km", "4:00" → "15,0 km/h". */
+function otherUnit(input: string): string | null {
+  const v = input.trim() ? parseBeltSpeed(input) : null;
+  if (!v) return null;
+  return v.unit === "kmh" ? `${paceTxt(v.kmh)}/km` : `${kmhTxt(v.kmh)} km/h`;
+}
 
 const emptyRow = (label = ""): Row => ({ label, speed: "", hr: "", mmol: "", rpe: "" });
 
@@ -63,7 +75,8 @@ export function LactateTestForm({
    * passet, stegen förifylls ur planen och formuläret stängs när det
    * sparats i stället för att gå till Laktat-sidan. */
   plannedWorkoutId?: string | null;
-  initialSteps?: { label: string; speed: string }[] | null;
+  /** speed: vad bandet ska visa; target: stegets planerade fart i text. */
+  initialSteps?: { label: string; speed: string; target?: string | null }[] | null;
   initialStepMinutes?: number | null;
   onDone?: (() => void) | null;
   athlete: string | null;
@@ -85,7 +98,7 @@ export function LactateTestForm({
   const [stepMin, setStepMin] = useState(String(initialStepMinutes ?? STEP_PROTOCOL.stepMinutes));
   const [rows, setRows] = useState<Row[]>(
     initialSteps
-      ? [emptyRow("Vila"), ...initialSteps.map((st) => ({ ...emptyRow(st.label), speed: st.speed }))]
+      ? [emptyRow("Vila"), ...initialSteps.map((st) => ({ ...emptyRow(st.label), speed: st.speed, target: st.target ?? null }))]
       : initialKind === "steg"
         ? stegRows()
         : passRows(),
@@ -170,6 +183,194 @@ export function LactateTestForm({
   const pill = (on: boolean) =>
     `rounded-full border px-3 py-1 text-sm ${on ? "border-[var(--foreground)] font-semibold text-[var(--foreground)]" : "border-[var(--line)] text-[var(--ink-2)]"}`;
 
+  /* Inbäddat vid ett planerat laktattest (2026-12-01, begärt): stegtabellen
+   * först, med puls, laktat och Borg per steg och farten i båda enheterna.
+   * Inställningarna (mätare, band, kopplat pass) ligger fällda under. */
+  if (plannedWorkoutId) {
+    return (
+      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-1">
+        <div className="grid grid-cols-4 gap-1.5 text-xs text-[var(--ink-3)]">
+          <span>{band?.calibrated ? "Fart på bandet" : "Fart"}</span>
+          <span>Puls</span>
+          <span>Laktat</span>
+          <span>Borg</span>
+        </div>
+        {rows.map((r, i) => {
+          const rest = r.label === "Vila";
+          const other = rest ? null : otherUnit(r.speed);
+          return (
+            <div key={i} className="flex flex-col gap-1 border-t border-[var(--line)] py-2 first:border-t-0">
+              <span className="tabular text-sm">
+                <span className="font-semibold text-[var(--foreground)]">{rest ? "Vila före start" : r.label}</span>
+                {r.target && <span className="text-[var(--ink-2)]"> · {r.target}</span>}
+              </span>
+              <div className="grid grid-cols-4 items-start gap-1.5">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <input
+                    value={rest ? "" : r.speed}
+                    onChange={(e) => setRow(i, { speed: e.target.value })}
+                    placeholder={rest ? "–" : ""}
+                    disabled={rest}
+                    inputMode="decimal"
+                    aria-label={`Fart, ${r.label}`}
+                    className={`${fieldClass} w-full min-w-0`}
+                  />
+                  {other && <span className="tabular text-xs text-[var(--ink-3)]">{other}</span>}
+                </div>
+                <input value={r.hr} onChange={(e) => setRow(i, { hr: e.target.value })} inputMode="numeric" aria-label={`Puls, ${r.label}`} className={`${fieldClass} w-full min-w-0`} />
+                <input value={r.mmol} onChange={(e) => setRow(i, { mmol: e.target.value })} inputMode="decimal" placeholder="mmol" aria-label={`Laktat, ${r.label}`} className={`${fieldClass} w-full min-w-0`} />
+                <input value={r.rpe} onChange={(e) => setRow(i, { rpe: e.target.value })} inputMode="numeric" placeholder="6–20" aria-label={`Borg, ${r.label}`} className={`${fieldClass} w-full min-w-0`} />
+              </div>
+            </div>
+          );
+        })}
+        <button
+          type="button"
+          className="self-start text-sm text-[var(--ink-2)] underline"
+          onClick={() => setRows([...rows, emptyRow(`Steg ${rows.filter((r) => r.label !== "Vila").length + 1}`)])}
+        >
+          Ett steg till
+        </button>
+        <p className="text-xs text-[var(--ink-3)]">
+          {band?.calibrated
+            ? `Farten är förifylld med vad ${band.name} ska ställas på; ändra om bandet stod på något annat. Den räknas om till verklig fart när testet sparas.`
+            : "Fart som min/km (4:00) eller km/h (15,0)."}{" "}
+          Laktat i mmol/l, Borg 6–20. Steg utan laktat hoppas över.
+        </p>
+      </div>
+      {kind === "steg" && (
+        <div className="flex flex-col gap-2">
+          <span className="text-sm">Trösklarna, om testet är tolkat</span>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="flex flex-col gap-1 text-sm">
+              LT1, puls
+              <input value={lt.lt1Hr} onChange={(e) => setLt({ ...lt, lt1Hr: e.target.value })} inputMode="numeric" className={fieldClass} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              LT1, fart
+              <input value={lt.lt1Speed} onChange={(e) => setLt({ ...lt, lt1Speed: e.target.value })} placeholder="4:45" className={fieldClass} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              LT2, puls
+              <input value={lt.lt2Hr} onChange={(e) => setLt({ ...lt, lt2Hr: e.target.value })} inputMode="numeric" className={fieldClass} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              LT2, fart
+              <input value={lt.lt2Speed} onChange={(e) => setLt({ ...lt, lt2Speed: e.target.value })} placeholder="4:05" className={fieldClass} />
+            </label>
+          </div>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" checked={useAsThresholds} onChange={(e) => setUseAsThresholds(e.target.checked)} className="mt-1" />
+            <span>
+              Använd som löparens trösklar
+              <span className="block text-xs text-[var(--ink-3)]">
+                Pulsen för LT1 och LT2 ersätter de sparade, och plan mot utfall och Form räknar mot dem.
+              </span>
+            </span>
+          </label>
+        </div>
+      )}
+
+        <details className="group/set">
+          <summary className="flex cursor-pointer list-none items-center gap-1 text-sm text-[var(--ink-2)] [&::-webkit-details-marker]:hidden">
+            <span aria-hidden className="text-[var(--ink-3)] transition-transform group-open/set:rotate-90">›</span>
+            Mätare, band och klockans pass
+          </summary>
+          <div className="mt-3 flex flex-col gap-5">
+      <div className="grid grid-cols-2 gap-3">
+        {!plannedWorkoutId && (
+          <label className="flex flex-col gap-1 text-sm">
+            Datum
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={fieldClass} />
+          </label>
+        )}
+        <label className="flex flex-col gap-1 text-sm">
+          Mätare
+          <select value={analyzer} onChange={(e) => setAnalyzer(e.target.value)} className={fieldClass}>
+            {ANALYZERS.map((a) => (
+              <option key={a}>{a}</option>
+            ))}
+          </select>
+        </label>
+        <label className="col-span-2 flex flex-col gap-1 text-sm">
+          Passet
+          <select value={activityId} onChange={(e) => setActivityId(e.target.value)} className={fieldClass}>
+            <option value="">{dayActs.length ? "Inte kopplat till ett pass" : "Inget pass från klockan den dagen"}</option>
+            {dayActs.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name ?? "Pass"}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <span className="text-sm">Underlag</span>
+        <div className="flex flex-wrap gap-2">
+          {(Object.keys(SURFACE_LABELS) as Surface[]).map((s) => (
+            <button key={s} type="button" aria-pressed={surface === s} className={pill(surface === s)} onClick={() => setSurface(s)}>
+              {SURFACE_LABELS[s]}
+            </button>
+          ))}
+        </div>
+        {surface === "lopband" && (
+          <div className="grid grid-cols-2 gap-3">
+            <label className="flex flex-col gap-1 text-sm">
+              Lutning, %
+              <input value={incline} onChange={(e) => setIncline(e.target.value)} inputMode="decimal" className={fieldClass} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              Bandet
+              <select value={treadmillId} onChange={(e) => setTreadmillId(e.target.value)} className={fieldClass}>
+                <option value="">Inte mätt</option>
+                {treadmills.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                    {t.calibrated ? "" : " (inte mätt)"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="col-span-2 text-xs text-[var(--ink-3)]">
+              {band?.calibrated
+                ? `Skriv farten som bandet visar. Den räknas om till verklig fart med mätningen av ${band.name}.`
+                : "Skriv farten som bandet visar. Utan ett mätt band sparas den som den är."}
+            </p>
+          </div>
+        )}
+      </div>
+
+      {kind === "steg" && (
+        <label className="flex flex-col gap-1 text-sm">
+          Minuter per steg
+          <input value={stepMin} onChange={(e) => setStepMin(e.target.value)} inputMode="decimal" className={`${fieldClass} w-20`} />
+        </label>
+      )}
+
+          </div>
+        </details>
+      <label className="flex flex-col gap-1 text-sm">
+        Anteckning
+        <textarea value={note} onChange={(e) => setNote(e.target.value)} className={textareaClass} placeholder="Väder, hur det kändes, avbrutet steg …" />
+      </label>
+
+      {error && <p className="text-sm text-[var(--foreground)]">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={primaryButtonClass} disabled={pending} onClick={submit}>
+          {pending ? "Sparar…" : "Spara testet"}
+        </button>
+        {!plannedWorkoutId && (
+          <button type="button" className={buttonClass} onClick={() => (onDone ? onDone() : router.back())}>
+            Avbryt
+          </button>
+        )}
+      </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-5">
       {!plannedWorkoutId && (
@@ -194,10 +395,12 @@ export function LactateTestForm({
       )}
 
       <div className="grid grid-cols-2 gap-3">
-        <label className="flex flex-col gap-1 text-sm">
-          Datum
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={fieldClass} />
-        </label>
+        {!plannedWorkoutId && (
+          <label className="flex flex-col gap-1 text-sm">
+            Datum
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={fieldClass} />
+          </label>
+        )}
         <label className="flex flex-col gap-1 text-sm">
           Mätare
           <select value={analyzer} onChange={(e) => setAnalyzer(e.target.value)} className={fieldClass}>
@@ -354,9 +557,11 @@ export function LactateTestForm({
         <button type="button" className={primaryButtonClass} disabled={pending} onClick={submit}>
           {pending ? "Sparar…" : "Spara testet"}
         </button>
-        <button type="button" className={buttonClass} onClick={() => (onDone ? onDone() : router.back())}>
-          Avbryt
-        </button>
+        {!plannedWorkoutId && (
+          <button type="button" className={buttonClass} onClick={() => (onDone ? onDone() : router.back())}>
+            Avbryt
+          </button>
+        )}
       </div>
     </div>
   );

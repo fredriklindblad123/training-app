@@ -28,7 +28,7 @@ export function lactateTestPlan() {
     `Stegtest som laboratoriets: löpband utan lutning, laktat i vila före start, sedan ${P.stepMinutes} min per steg ` +
     `från ${P.startKmh} km/h och ${P.incrementKmh} km/h mer per steg (${speeds.join(", ")} km/h). ` +
     `Laktat, puls och Borg i slutet av varje steg, tills ett steg inte går att fullfölja. ` +
-    `Uppvärmning 10–15 min lugnt före vilovärdet. Ta bort steg eller ändra farterna under repgrupperna.`;
+    `Uppvärmning 10–15 min lugnt före vilovärdet. Ta bort steg eller ändra farterna under Ändra stegen.`;
   return {
     title: LACTATE_TEST_TITLE,
     description,

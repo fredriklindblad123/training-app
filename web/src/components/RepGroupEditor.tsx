@@ -53,7 +53,7 @@ function BeltSetting({ calibration, pace }: { calibration: Calibration; pace: nu
 /** Fälten för en repgrupp, med etikett över varje fält (2026-12-01, begärt:
  * "ibland blir rutorna för små, allt syns inte"). Två kolumner på telefon,
  * fyra på bred skärm. Farten är ett fält, "3:40". */
-function GroupFields({ g }: { g: Partial<RepGroupRow> }) {
+function GroupFields({ g, noRest = false }: { g: Partial<RepGroupRow>; noRest?: boolean }) {
   const label = "flex min-w-0 flex-col gap-1 text-xs text-[var(--ink-3)]";
   const field = `${smallInput} w-full min-w-0`;
   const pace = g.target_pace_seconds_per_km
@@ -81,9 +81,11 @@ function GroupFields({ g }: { g: Partial<RepGroupRow> }) {
         />
       </label>
       <label className={label}>
-        Fart (min/km)
-        <input type="text" inputMode="decimal" name="pace" defaultValue={pace} placeholder="3:40" className={field} />
+        Fart
+        <input type="text" inputMode="decimal" name="pace" defaultValue={pace} placeholder="3:40 el. 16,4" className={field} />
       </label>
+      {/* Ett stegtest har ingen vila mellan stegen (2026-12-01, begärt). */}
+      {!noRest && (<>
       <label className={label}>
         Vila (min)
         <input
@@ -92,7 +94,6 @@ function GroupFields({ g }: { g: Partial<RepGroupRow> }) {
           step="0.5"
           name="recovery_minutes"
           defaultValue={g.recovery_seconds != null ? g.recovery_seconds / 60 : ""}
-          placeholder="2"
           className={field}
         />
       </label>
@@ -105,6 +106,7 @@ function GroupFields({ g }: { g: Partial<RepGroupRow> }) {
           <option value="gång">gång</option>
         </select>
       </label>
+      </>)}
       <label className={`${label} col-span-2`}>
         Anteckning
         <input name="note" defaultValue={g.note ?? ""} className={field} />
@@ -113,7 +115,8 @@ function GroupFields({ g }: { g: Partial<RepGroupRow> }) {
   );
 }
 
-/** "1 × 4 min i 3:35" — gruppens rubrik. */
+/** "1 × 4 min i 3:35/km · 16,7 km/h" — gruppens rubrik, farten i båda
+ * enheterna (2026-12-01, begärt). */
 function groupTitle(g: RepGroupRow): string {
   const what =
     g.distance_meters && g.distance_meters > 0
@@ -122,7 +125,7 @@ function groupTitle(g: RepGroupRow): string {
         ? `${String(Math.round((g.duration_seconds / 60) * 10) / 10).replace(".", ",")} min`
         : "";
   const pace = g.target_pace_seconds_per_km
-    ? ` i ${Math.floor(g.target_pace_seconds_per_km / 60)}:${String(Math.round(g.target_pace_seconds_per_km % 60)).padStart(2, "0")}`
+    ? ` i ${Math.floor(g.target_pace_seconds_per_km / 60)}:${String(Math.round(g.target_pace_seconds_per_km % 60)).padStart(2, "0")}/km · ${paceToKmh(g.target_pace_seconds_per_km).toFixed(1).replace(".", ",")} km/h`
     : "";
   return `${g.reps} × ${what}${pace}`.trim();
 }
@@ -135,7 +138,10 @@ export function RepGroupEditor({
   updateAction,
   deleteAction,
   belt = null,
+  noRest = false,
 }: {
+  /** Laktattestets steg: inga vilofält. */
+  noRest?: boolean;
   /** Passets mätta löpband (2026-11-30, begärt): varje grupps fart räknas
    * om till vad bandet ska ställas på. */
   belt?: { name: string; calibration: Calibration } | null;
@@ -163,7 +169,7 @@ export function RepGroupEditor({
               <BeltSetting calibration={belt.calibration} pace={g.target_pace_seconds_per_km} />
             ) : null}
           </div>
-          <GroupFields g={g} />
+          <GroupFields g={g} noRest={noRest} />
           <div className="flex items-center gap-3">
             <button type="submit" className={smallButtonClass}>
               Spara
@@ -182,7 +188,7 @@ export function RepGroupEditor({
       <form action={addAction} className="flex flex-col gap-2.5 rounded-[10px] border border-dashed border-[var(--line)] p-3">
         <input type="hidden" name={parentIdField} value={parentId} />
         <span className="text-sm font-semibold text-[var(--foreground)]">Ny grupp</span>
-        <GroupFields g={{}} />
+        <GroupFields g={{}} noRest={noRest} />
         <button type="submit" className={`${smallButtonClass} self-start`}>
           Lägg till grupp
         </button>
