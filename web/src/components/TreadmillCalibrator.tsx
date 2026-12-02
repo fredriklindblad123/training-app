@@ -127,12 +127,15 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
     mode.kind === "again" ? mode.treadmillId : (draft?.treadmillId ?? null),
   );
   useEffect(() => {
+    // Sparat: utkastet är borttaget och ska inte skrivas tillbaka av att
+    // bandets id eller "Sparat" ändras efteråt (2026-12-02).
+    if (saved) return;
     try {
       window.localStorage.setItem(draftKey, JSON.stringify({ name, lengthText, unit, topText, points, treadmillId } satisfies Draft));
     } catch {
       // Utan lagring fungerar mätningen ändå, bara utan utkast.
     }
-  }, [draftKey, name, lengthText, unit, topText, points, treadmillId]);
+  }, [draftKey, name, lengthText, unit, topText, points, treadmillId, saved]);
   const clearDraft = () => {
     try {
       window.localStorage.removeItem(draftKey);
@@ -194,7 +197,9 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
         const res = await saveCalibration({
           treadmillId,
           calibrationId,
-          newBand: treadmillId ? null : { name, beltLengthCm: length },
+          // Alltid med för ett nytt band: finns bandet inte längre skapas det
+          // av namn och längd (se saveCalibration).
+          newBand: mode.kind === "new" ? { name, beltLengthCm: length } : null,
           beltLengthCm: length,
           points: done,
         });
@@ -523,7 +528,11 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
           Fortsätter mätningen från tidigare: {draft.points.filter((p) => p != null).length} av {targets.length} farter mätta.
         </p>
       )}
-      {error && <p className="text-sm text-[var(--foreground)]">{error}</p>}
+      {error && (
+        <p role="alert" className="rounded-[10px] border border-[var(--foreground)] px-3 py-2 text-sm font-semibold text-[var(--foreground)]">
+          {error}
+        </p>
+      )}
       {!saved && !pending && measuring == null && measured.length === targets.length && (
         <button type="button" className={`${primaryButtonClass} self-start`} onClick={() => persist(points)}>
           Spara mätningen
@@ -531,9 +540,19 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
       )}
       {pending && <p className="text-sm text-[var(--ink-2)]">Sparar…</p>}
       {saved && !pending && <p className="text-sm text-[var(--foreground)]">{saved}</p>}
+      {/* "Klar" bara när mätningen är sparad (2026-12-02): förut stod det Klar
+          så fort bandet fanns, och tre mätta farter som inte gått att spara
+          stängdes bort utan att någon märkte det. */}
       {measuring == null && (
-        <button type="button" className={saved || (mode.kind === "new" && treadmillId) ? primaryButtonClass : buttonClass} onClick={onClose}>
-          {saved || (mode.kind === "new" && treadmillId) ? "Klar" : "Avbryt"}
+        <button
+          type="button"
+          className={saved ? primaryButtonClass : buttonClass}
+          onClick={() => {
+            if (!saved && measured.length > 0 && !window.confirm("Mätningen är inte sparad. Stänga ändå? Farterna finns kvar i telefonen tills du mäter igen.")) return;
+            onClose();
+          }}
+        >
+          {saved ? "Klar" : measured.length > 0 ? "Stäng utan att spara" : treadmillId ? "Stäng" : "Avbryt"}
         </button>
       )}
     </div>

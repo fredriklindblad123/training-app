@@ -40,12 +40,27 @@ export async function saveCalibration(input: {
   const off = calibrationProblem(fit);
   if (off) return { ok: false, error: off };
 
+  // Bandet kan ha tagits bort sedan mätningen började: ett utkast i
+  // telefonen bar då med sig ett id som inte finns, och mätningen föll på
+  // främmande nyckeln (2026-12-02, tre farter förlorade). Finns bandet inte
+  // skapas det på nytt av namn och längd i stället.
   let treadmillId = input.treadmillId;
+  if (treadmillId) {
+    const { data: exists } = await supabase.from("treadmills").select("id").eq("id", treadmillId).maybeSingle();
+    if (!exists) {
+      if (!input.newBand) return { ok: false, error: "Bandet finns inte längre. Mät det som ett nytt band." };
+      treadmillId = null;
+    }
+  }
   if (!treadmillId) {
     const name = input.newBand?.name.trim() ?? "";
     const length = input.newBand?.beltLengthCm ?? 0;
     if (!name) return { ok: false, error: "Ge bandet ett namn." };
     if (!(length >= 100 && length <= 1000)) return { ok: false, error: "Bandets längd ser inte rätt ut." };
+    const { data: same } = await supabase.from("treadmills").select("id").ilike("name", name).limit(1);
+    if (same && same.length > 0) {
+      return { ok: false, error: `Det finns redan ett band som heter ${name}. Byt namn, eller välj Mät igen på det bandet.` };
+    }
     const { data, error } = await supabase
       .from("treadmills")
       .insert({ name, belt_length_cm: length })
@@ -65,7 +80,10 @@ export async function saveCalibration(input: {
   const { data, error } = input.calibrationId
     ? await supabase.from("treadmill_calibrations").update(row).eq("id", input.calibrationId).select("id").single()
     : await supabase.from("treadmill_calibrations").insert(row).select("id").single();
-  if (error || !data) return { ok: false, error: "Kunde inte spara mätningen." };
+  if (error || !data) {
+    console.error("saveCalibration", error);
+    return { ok: false, error: `Kunde inte spara mätningen (${error?.message ?? "okänt fel"}). Farterna finns kvar; tryck Spara mätningen igen.` };
+  }
   revalidatePath("/lopband");
   revalidatePath("/dashboard");
   return { ok: true, treadmillId, calibrationId: data.id as string };
@@ -179,6 +197,10 @@ export async function createTreadmill(input: {
   const supabase = await createClient();
   const name = input.name.trim();
   if (!name) return { ok: false, error: "Ge bandet ett namn." };
+  {
+    const { data: same } = await supabase.from("treadmills").select("id").ilike("name", name).limit(1);
+    if (same && same.length > 0) return { ok: false, error: `Det finns redan ett band som heter ${name}.` };
+  }
   if (!(input.beltLengthCm >= 100 && input.beltLengthCm <= 1000)) return { ok: false, error: "Bandets längd ser inte rätt ut." };
   const { data, error } = await supabase
     .from("treadmills")
