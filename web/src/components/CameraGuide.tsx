@@ -160,7 +160,10 @@ function SignalExample() {
   );
 }
 
-export function CameraGuide({ defaultOpen = false }: { defaultOpen?: boolean }) {
+export function CameraGuide({ defaultOpen = false, bare = false }: { defaultOpen?: boolean; bare?: boolean }) {
+  // bare: bara innehållet, i mätningens eget hjälplager (BeltCounter).
+  const body = <GuideBody />;
+  if (bare) return <div className="flex flex-col gap-3 text-sm text-[var(--ink-2)]">{body}</div>;
   return (
     <details open={defaultOpen} className="group rounded-[10px] border border-[var(--line)] text-sm">
       <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between px-3 font-medium text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
@@ -168,56 +171,64 @@ export function CameraGuide({ defaultOpen = false }: { defaultOpen?: boolean }) 
         <span aria-hidden className="text-[var(--ink-3)] transition-transform group-open:rotate-90">›</span>
       </summary>
       <div className="flex flex-col gap-3 border-t border-[var(--line)] px-3 py-3 text-[var(--ink-2)]">
-        <TopView />
-        <PhoneViews />
-        <SignalExample />
-        <ol className="flex list-decimal flex-col gap-1.5 pl-5">
-          <li>
-            <strong className="text-[var(--foreground)]">Markera bandet:</strong> ett tydligt streck tvärs över hela
-            bandets bredd, minst 5 cm brett. Vit krita eller ljus tejp på ett mörkt band. Bara ett streck — en fläck
-            eller ett gammalt märke räknas också.
-          </li>
-          <li>
-            <strong className="text-[var(--foreground)]">Ställ telefonen stilla,</strong> på ett stativ, en stol eller
-            mot något, på ett av två sätt:
-            <ul className="mt-1 flex list-disc flex-col gap-1 pl-4">
-              <li>
-                <strong className="text-[var(--foreground)]">A från sidan:</strong> 1–1,5 m bredvid bandet, 30–50 cm
-                ovanför det och snett nedåt, så att bandets ovansida syns tvärs över bilden. Välj{" "}
-                <strong className="text-[var(--foreground)]">sida till sida</strong>.
-              </li>
-              <li>
-                <strong className="text-[var(--foreground)]">B bakifrån:</strong> bakom bandet, högt — gärna i
-                axelhöjd — och snett nedåt längs bandet, så att bandet rör sig nedåt i bilden, mot dig. Välj{" "}
-                <strong className="text-[var(--foreground)]">upp–ner</strong> och tryck på bandets närmaste del, inte
-                där det viker runt rullen.
-              </li>
-            </ul>
-          </li>
-          <li>
-            <strong className="text-[var(--foreground)]">Ljus:</strong> tänd i lokalen. I mörker sänker telefonen
-            bildfrekvensen, och då missas strecket vid höga farter (appen varnar under 20 bilder/s).
-          </li>
-          <li>
-            <strong className="text-[var(--foreground)]">Tryck i bilden där strecket passerar.</strong> Remsan ska
-            ligga längs bandets rörelse, genom strecket, och inte nå utanför bandet.
-          </li>
-          <li>
-            <strong className="text-[var(--foreground)]">Titta på kurvan innan du startar:</strong> en tydlig topp
-            per varv, jämnt utspridda. Två toppar per varv eller ojämna toppar betyder att något annat räknas —
-            flytta remsan, byt riktning på den, eller flytta telefonen.
-          </li>
-          <li>
-            <strong className="text-[var(--foreground)]">Ingen i bild:</strong> ben, handdukar eller en hand som
-            passerar remsan räknas som varv.
-          </li>
-        </ol>
-        <p className="text-xs text-[var(--ink-3)]">
-          En mätning som avviker mycket från de andra beror oftast på att remsan ligger åt fel håll mot bandets
-          rörelse, eller på att strecket syns två gånger per varv (till exempel både på ovansidan och där bandet viker
-          runt rullen). Mät om den farten.
-        </p>
+        {body}
       </div>
     </details>
+  );
+}
+
+function GuideBody() {
+  return (
+    <>
+    <TopView />
+    <PhoneViews />
+    <SignalExample />
+    <ol className="flex list-decimal flex-col gap-1.5 pl-5">
+      <li>
+        <strong className="text-[var(--foreground)]">Markera bandet:</strong> ett tydligt streck tvärs över hela
+        bandets bredd, minst 5 cm brett. Vit krita eller ljus tejp på ett mörkt band. Bara ett streck — en fläck
+        eller ett gammalt märke räknas också.
+      </li>
+      <li>
+        <strong className="text-[var(--foreground)]">Ställ telefonen stilla,</strong> på ett stativ, en stol eller
+        mot något, på ett av två sätt:
+        <ul className="mt-1 flex list-disc flex-col gap-1 pl-4">
+          <li>
+            <strong className="text-[var(--foreground)]">A från sidan:</strong> 1–1,5 m bredvid bandet, 30–50 cm
+            ovanför det och snett nedåt, så att bandets ovansida syns tvärs över bilden. Välj{" "}
+            <strong className="text-[var(--foreground)]">sida till sida</strong>.
+          </li>
+          <li>
+            <strong className="text-[var(--foreground)]">B bakifrån:</strong> bakom bandet, högt — gärna i
+            axelhöjd — och snett nedåt längs bandet, så att bandet rör sig nedåt i bilden, mot dig. Välj{" "}
+            <strong className="text-[var(--foreground)]">upp–ner</strong> och tryck på bandets närmaste del, inte
+            där det viker runt rullen.
+          </li>
+        </ul>
+      </li>
+      <li>
+        <strong className="text-[var(--foreground)]">Ljus:</strong> tänd i lokalen. I mörker sänker telefonen
+        bildfrekvensen, och då missas strecket vid höga farter (appen varnar under 20 bilder/s).
+      </li>
+      <li>
+        <strong className="text-[var(--foreground)]">Tryck i bilden där strecket passerar.</strong> Remsan ska
+        ligga längs bandets rörelse, genom strecket, och inte nå utanför bandet.
+      </li>
+      <li>
+        <strong className="text-[var(--foreground)]">Titta på kurvan innan du startar:</strong> en tydlig topp
+        per varv, jämnt utspridda. Två toppar per varv eller ojämna toppar betyder att något annat räknas —
+        flytta remsan, byt riktning på den, eller flytta telefonen.
+      </li>
+      <li>
+        <strong className="text-[var(--foreground)]">Ingen i bild:</strong> ben, handdukar eller en hand som
+        passerar remsan räknas som varv.
+      </li>
+    </ol>
+    <p className="text-xs text-[var(--ink-3)]">
+      En mätning som avviker mycket från de andra beror oftast på att remsan ligger åt fel håll mot bandets
+      rörelse, eller på att strecket syns två gånger per varv (till exempel både på ovansidan och där bandet viker
+      runt rullen). Mät om den farten.
+    </p>
+    </>
   );
 }

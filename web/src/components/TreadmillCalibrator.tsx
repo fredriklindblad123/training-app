@@ -206,20 +206,40 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
     });
   }
 
+  /* Kameran och knackningen (helskärm, BeltCounter): efter en fart visas
+     resultatet i samma vy och nästa fart står på tur, så att telefonen kan
+     stå kvar. Är alla farter mätta stängs vyn och kurvan visas. */
+  const [overlayMsg, setOverlayMsg] = useState<{ text: string; tone: "ok" | "again" } | null>(null);
+
   function finish(i: number, times: number[], m: "kamera" | "knack") {
-    setMeasuring(null);
     const problem = revolutionsProblem(times);
     const r = revolutionsFrom(times);
     const setKmh = targets[i];
     if (problem || !r) {
-      setError(`${problem ?? "Varven gick inte att räkna ut."} Mät ${shown(setKmh, unit)} igen.`);
+      setOverlayMsg({ text: `${problem ?? "Varven gick inte att räkna ut."} Mät ${shown(setKmh, unit)} igen.`, tone: "again" });
       return;
     }
-    addPoint(i, kmhFrom(length, r.period), r.revs, r.seconds, m, {
+    const res = addPoint(i, kmhFrom(length, r.period), r.revs, r.seconds, m, {
       used: r.used,
       rejected: r.rejected,
       jitterPct: Math.round(r.jitterPct * 10) / 10,
     });
+    if (!res.ok) {
+      setOverlayMsg({ text: res.msg, tone: "again" });
+      return;
+    }
+    const after = targets.findIndex((_, j) => res.next[j] == null);
+    const unsure = !r.reliable ? " Osäker mätning: få passager passade ihop, mät om den efteråt." : "";
+    const done = `${shown(setKmh, unit)} klar: verklig fart ${pace(kmhFrom(length, r.period))}/km, ${r.revs} varv.${unsure}`;
+    if (after < 0) {
+      // Allt mätt: tillbaka till listan och kurvan. En osäker fart syns där
+      // med Mät om.
+      setMeasuring(null);
+      setOverlayMsg(null);
+      return;
+    }
+    setMeasuring(after);
+    setOverlayMsg({ text: `${done} Ställ bandet på nästa fart och tryck Starta.`, tone: r.reliable ? "ok" : "again" });
   }
 
   function addPoint(
@@ -229,18 +249,16 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
     secs: number,
     m: CalibrationPoint["method"],
     quality: Pick<CalibrationPoint, "used" | "rejected" | "jitterPct"> = {},
-  ) {
+  ): { ok: true; next: (CalibrationPoint | null)[] } | { ok: false; msg: string } {
     const setKmh = targets[i];
     const off = pointProblem(setKmh, actual);
-    if (off) {
-      setError(`${off} Mät ${shown(setKmh, unit)} igen.`);
-      return;
-    }
+    if (off) return { ok: false, msg: `${off} Mät ${shown(setKmh, unit)} igen.` };
     setError(null);
     const next = [...points];
     next[i] = { setKmh, actualKmh: actual, revs, seconds: secs, method: m, ...quality };
     setPoints(next);
     persist(next);
+    return { ok: true, next };
   }
 
   /** Egna siffror: varv och sekunder, till exempel med stoppur. */
@@ -251,10 +269,11 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
       setError("Skriv antal varv (minst 5) och hur många sekunder de tog.");
       return;
     }
+    const res = addPoint(i, kmhFrom(length, secs / revs), revs, secs, "egen");
+    if (!res.ok) return setError(res.msg);
     setMeasuring(null);
     setOwnRevs("");
     setOwnSecs("");
-    addPoint(i, kmhFrom(length, secs / revs), revs, secs, "egen");
   }
 
   const nextIndex = targets.findIndex((_, i) => points[i] == null);
@@ -457,14 +476,31 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
                     </div>
                   </div>
                 )}
-                {measuring === i && method !== "egen" && (
-                  <BeltCounter method={method} seconds={seconds} onDone={(t, m) => finish(i, t, m)} onCancel={() => setMeasuring(null)} />
-                )}
+
               </li>
             );
           })}
         </ol>
       </div>
+
+      {measuring != null && method !== "egen" && (
+        <BeltCounter
+          method={method}
+          seconds={seconds}
+          title={
+            !single && measuring === 2 && topText != null
+              ? `Ställ bandet på högsta fart${top ? `, ${shown(top.kmh, unit)}` : ""}`
+              : `Ställ bandet på ${shown(targets[measuring], unit)}`
+          }
+          step={single ? null : `Fart ${measuring + 1} av ${targets.length}`}
+          message={overlayMsg}
+          onDone={(t, m) => finish(measuring, t, m)}
+          onClose={() => {
+            setMeasuring(null);
+            setOverlayMsg(null);
+          }}
+        />
+      )}
 
       {!single && measuring == null && fit && measured.length >= 2 && (
         <div className="flex flex-col gap-2 text-sm text-[var(--ink-2)]">
