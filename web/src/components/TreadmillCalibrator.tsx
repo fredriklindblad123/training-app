@@ -6,6 +6,10 @@ import { BeltCounter, MIN_TEST_SECONDS } from "@/components/BeltCounter";
 import { buttonClass, fieldClass, primaryButtonClass } from "@/components/ui/controls";
 import { CalibrationCurve } from "@/components/CalibrationCurve";
 import {
+  calibrationTargets,
+  inferUnit,
+  uncoveredTargets,
+  type BeltUnit,
   fitCalibration,
   kmhFrom,
   kmhToPace,
@@ -23,28 +27,39 @@ import { CameraGuide } from "@/components/CameraGuide";
 /* Mätningen av ett löpband, steg för steg (2026-11-28). Se lib/treadmill.ts
  * för räkningen och BeltCounter för själva varvräkningen.
  *
- * FASTA FARTER: 4:00, 3:30 och 3:00/km. Det är farterna mellan 3:00 och
- * 4:00 som ska stämma — tröskel, intervaller och tävlingsfart — så det är
- * där linjen mäts. Fritt valda farter gav kalibreringar som spände över
- * 5:00–3:15 och var säkrast just där de inte behövdes. Tre farter i samma
- * spann: två ger alltid en linje, den tredje visar om den håller.
+ * FASTA FARTER (2026-12-02): 10, 13, 16 och 20 km/h (6:00, 4:40, 3:45 och
+ * 3:00 per km på ett min/km-band), se calibrationTargets i lib/treadmill.ts.
+ * Stegtestet för laktat går 10–16 km/h och kvalitetspassen 15–20, så hela
+ * spannet mäts. Förut mättes 15–20 km/h, och stegtestets lugna steg låg på
+ * linjen förlängd utanför mätningen. Den långsammaste farten mäts minst
+ * 45 sekunder: vid 10 km/h hinner bandet färre varv.
  *
  * Bandet visar antingen min/km eller km/h, och de jämna värdena skiljer
  * sig: 3:30/km är 17,14 km/h, men ett km/h-band ställs på 17,1. Därför
  * väljs vad bandet visar, och farterna är de jämna värdena i den enheten.
  * Går bandet inte upp i 3:00/km mäts dess högsta fart i stället.
  *
- * Tre lägen:
+ * Fyra lägen:
  * - nytt band: namn och längd först, sedan farterna
  * - mät igen: samma band och längd, nya farter
- * - kontroll med löpare: en enda fart, 3:30/km, jämförd med linjen för tomt band */
+ * - kontroll med löpare: en enda fart, 3:30/km, jämförd med linjen för tomt band
+ * - lägg till farter: ett band mätt med de gamla farterna (15–20 km/h) får de
+ *   som saknas, och de läggs ihop med de redan mätta i en ny kalibrering */
 
-type Unit = "pace" | "kmh";
+type Unit = BeltUnit;
 
-/** Testfarterna i bandets enhet, km/h. */
-function targetsFor(unit: Unit): number[] {
-  return unit === "pace" ? [3600 / 240, 3600 / 210, 3600 / 180] : [15, 17.1, 20];
+/** Farterna som ska mätas i ett läge. Sista farten byts mot bandets högsta
+ * när bandet inte går upp i 3:00/km. */
+function targetList(mode: Mode, unit: Unit, topText: string | null): number[] {
+  if (mode.kind === "loaded") return [unit === "pace" ? 3600 / 210 : 17.1];
+  if (mode.kind === "add") return uncoveredTargets(mode.existing, unit);
+  const base = calibrationTargets(unit);
+  if (topText == null) return base;
+  return [...base.slice(0, -1), parseBeltSpeed(topText)?.kmh ?? NaN];
 }
+
+/** Testtiden för en fart: minst 45 s för den långsammaste. */
+const secondsFor = (kmh: number, seconds: number) => (kmh < 11.5 ? Math.max(seconds, 45) : seconds);
 
 /** Farten i båda enheterna, bandets egen först (2026-12-02, begärt):
  * "4:00/km (15,0 km/h)" eller "15,0 km/h (4:00/km)". */
@@ -71,7 +86,8 @@ export function deviationText(actual: number, set: number): string {
 type Mode =
   | { kind: "new" }
   | { kind: "again"; treadmillId: string; name: string; beltLengthCm: number }
-  | { kind: "loaded"; calibrationId: string; name: string; beltLengthCm: number };
+  | { kind: "loaded"; calibrationId: string; name: string; beltLengthCm: number }
+  | { kind: "add"; treadmillId: string; name: string; beltLengthCm: number; existing: CalibrationPoint[] };
 
 /* Utkast i telefonen (2026-12-01): mätningarna sparas lokalt medan man
    mäter. En sida som legat öppen medan appen fått en ny version kan inte
@@ -97,7 +113,9 @@ function readDraft(key: string): Draft | null {
 const SAVE_FAILED = "Det gick inte att spara. Ladda om sidan och tryck Spara mätningen — farterna finns kvar.";
 
 export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: () => void }) {
-  const draftKey = `lopband-matning:${mode.kind === "new" ? "nytt" : mode.kind === "again" ? mode.treadmillId : mode.calibrationId}`;
+  const draftKey = `lopband-matning:${
+    mode.kind === "new" ? "nytt" : mode.kind === "again" ? mode.treadmillId : mode.kind === "add" ? `${mode.treadmillId}:lagg-till` : mode.calibrationId
+  }`;
   const [draft] = useState<Draft | null>(() => readDraft(draftKey));
   const [photo, setPhoto] = useState<File | null>(null);
   const photoUrl = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
@@ -107,16 +125,21 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
   const length = Number(lengthText.replace(",", "."));
   const lengthOk = length >= 100 && length <= 1000;
   const single = mode.kind === "loaded";
-  const [unit, setUnit] = useState<Unit>(draft?.unit ?? "pace");
+  const [unit, setUnit] = useState<Unit>(draft?.unit ?? (mode.kind === "add" ? inferUnit(mode.existing) : "pace"));
   const [method, setMethod] = useState<"kamera" | "knack" | "egen">("kamera");
   // Egna siffror (2026-12-01, begärt): varv och sekunder skrivs in för hand.
   const [ownRevs, setOwnRevs] = useState("");
   const [ownSecs, setOwnSecs] = useState("");
   const [topText, setTopText] = useState<string | null>(draft?.topText ?? null);
   const top = topText != null ? parseBeltSpeed(topText) : null;
-  const base = targetsFor(unit);
-  const targets = single ? [base[1]] : topText != null ? [base[0], base[1], top?.kmh ?? NaN] : base;
-  const [points, setPoints] = useState<(CalibrationPoint | null)[]>(draft?.points ?? [null, null, null]);
+  const targets = targetList(mode, unit, topText);
+  // Utkastets farter läggs på sina farter; ett utkast från de gamla
+  // farterna (15–20 km/h) passar inte och tas inte med.
+  const [points, setPoints] = useState<(CalibrationPoint | null)[]>(() =>
+    targetList(mode, draft?.unit ?? unit, draft?.topText ?? null).map(
+      (k) => draft?.points.find((p) => p != null && Math.abs(p.setKmh - k) < 0.05) ?? null,
+    ),
+  );
   const [secondsText, setSecondsText] = useState(String(MIN_TEST_SECONDS));
   const seconds = Math.round(Number(secondsText.replace(",", ".")));
   const secondsOk = Number.isFinite(seconds) && seconds >= MIN_TEST_SECONDS && seconds <= 600;
@@ -124,7 +147,7 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [treadmillId, setTreadmillId] = useState<string | null>(
-    mode.kind === "again" ? mode.treadmillId : (draft?.treadmillId ?? null),
+    mode.kind === "again" || mode.kind === "add" ? mode.treadmillId : (draft?.treadmillId ?? null),
   );
   useEffect(() => {
     // Sparat: utkastet är borttaget och ska inte skrivas tillbaka av att
@@ -144,7 +167,9 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
   const [calibrationId, setCalibrationId] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const measured = points.filter((p): p is CalibrationPoint => p != null);
-  const fit = fitCalibration(measured);
+  // Lägg till farter: kurvan och linjen räknas på de gamla och de nya.
+  const allPoints = mode.kind === "add" ? [...mode.existing, ...measured] : measured;
+  const fit = fitCalibration(allPoints);
   // Ett nytt band sparas först (Spara bandet), sedan mäts farterna.
   const ready = lengthOk && secondsOk && (mode.kind !== "new" || treadmillId != null);
   const [bandMsg, setBandMsg] = useState<string | null>(null);
@@ -183,7 +208,8 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
      alla tre farterna är mätta, och på nytt när en fart mäts om. */
   function persist(next: (CalibrationPoint | null)[]) {
     const done = next.filter((p): p is CalibrationPoint => p != null);
-    if (done.length < targets.length) return;
+    // Lägg till farter: sparas efter varje fart, ihop med de redan mätta.
+    if (mode.kind === "add" ? done.length === 0 : done.length < targets.length) return;
     start(async () => {
       try {
         if (mode.kind === "loaded") {
@@ -201,7 +227,7 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
           // av namn och längd (se saveCalibration).
           newBand: mode.kind === "new" ? { name, beltLengthCm: length } : null,
           beltLengthCm: length,
-          points: done,
+          points: mode.kind === "add" ? [...mode.existing, ...done] : done,
         });
         if (!res.ok) return setError(res.error);
         setTreadmillId(res.treadmillId);
@@ -338,22 +364,25 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
       ) : (
         <div className="flex flex-col gap-1">
           <h3 className="display text-lg font-semibold text-[var(--foreground)]">
-            {single ? `Kontroll med löpare · ${mode.name}` : `Mät igen · ${mode.name}`}
+            {single ? `Kontroll med löpare · ${mode.name}` : mode.kind === "add" ? `Lägg till farter · ${mode.name}` : `Mät igen · ${mode.name}`}
           </h3>
           <p className="text-sm text-[var(--ink-2)]">
             {single
               ? "Löparen springer på bandet och någon annan mäter. En fart räcker: 3:30/km."
-              : `Bandets längd ${mode.beltLengthCm.toLocaleString("sv-SE")} cm.`}
+              : mode.kind === "add"
+                ? `Bandet är mätt på ${mode.existing.map((p) => shown(p.setKmh, unit)).join(", ")}. Farterna nedan saknas och läggs ihop med dem. Varje fart sparas när den är mätt, så det går bra att mäta en i taget.`
+                : `Bandets längd ${mode.beltLengthCm.toLocaleString("sv-SE")} cm.`}
           </p>
         </div>
       )}
 
       <div className="flex flex-col gap-3">
         <h3 className="display text-lg font-semibold text-[var(--foreground)]">{mode.kind === "new" ? "2. Farterna" : single ? "Farten" : "Farterna"}</h3>
-        {!single && (
+        {!single && mode.kind !== "add" && (
           <p className="text-sm text-[var(--ink-2)]">
-            {mode.kind === "new" ? "På tomt band. " : ""}Tre fasta farter, 4:00, 3:30 och 3:00 per km, så att
-            kalibreringen stämmer där den behövs: tröskel, intervaller och tävlingsfart.
+            {mode.kind === "new" ? "På tomt band. " : ""}Fyra fasta farter från 10 till 20 km/h (6:00 till 3:00 per km),
+            så att kalibreringen stämmer både för laktattestets steg och för tröskel, intervaller och tävlingsfart. Den
+            lugnaste farten mäts minst 45 sekunder.
           </p>
         )}
 
@@ -397,7 +426,8 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
         <ol className="flex flex-col">
           {targets.map((k, i) => {
             const p = points[i];
-            const isTop = !single && i === 2 && topText != null;
+            const last = !single && mode.kind !== "add" && i === targets.length - 1;
+            const isTop = last && topText != null;
             const valid = Number.isFinite(k) && k >= 4;
             return (
               <li key={i} className="flex flex-col gap-2 border-t border-[var(--line)] py-2.5">
@@ -444,7 +474,7 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
                       onChange={(e) => {
                         setTopText(e.target.value);
                         const next = [...points];
-                        next[2] = null;
+                        next[targets.length - 1] = null;
                         setPoints(next);
                       }}
                       placeholder={unit === "pace" ? "3:20" : "18,0"}
@@ -453,7 +483,7 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
                     />
                   </label>
                 )}
-                {!single && i === 2 && measuring == null && !p && (
+                {last && measuring == null && !p && (
                   <button
                     type="button"
                     className="self-start text-xs text-[var(--ink-2)] underline"
@@ -495,9 +525,9 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
       {measuring != null && method !== "egen" && (
         <BeltCounter
           method={method}
-          seconds={seconds}
+          seconds={secondsFor(targets[measuring], seconds)}
           title={
-            !single && measuring === 2 && topText != null
+            !single && mode.kind !== "add" && measuring === targets.length - 1 && topText != null
               ? `Ställ bandet på högsta fart${top ? `, ${shown(top.kmh, unit)}` : ""}`
               : `Ställ bandet på ${shown(targets[measuring], unit)}`
           }
@@ -511,10 +541,10 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
         />
       )}
 
-      {!single && measuring == null && fit && measured.length >= 2 && (
+      {!single && measuring == null && fit && allPoints.length >= 2 && (
         <div className="flex flex-col gap-2 text-sm text-[var(--ink-2)]">
           <p>{deviationText(fit.slope * 15 + fit.intercept, 15)}</p>
-          <CalibrationCurve calibration={{ slope: fit.slope, intercept: fit.intercept, loadedFactor: null }} points={measured} />
+          <CalibrationCurve calibration={{ slope: fit.slope, intercept: fit.intercept, loadedFactor: null }} points={allPoints} />
           {fit.maxResidualKmh != null && fit.maxResidualKmh > 0.15 && (
             <p className="text-xs text-[var(--ink-3)]">
               En fart ligger {kmhLabel(fit.maxResidualKmh)} km/h från linjen genom de andra. Mät den gärna om.
@@ -533,7 +563,7 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
           {error}
         </p>
       )}
-      {!saved && !pending && measuring == null && measured.length === targets.length && (
+      {!saved && !pending && measuring == null && (mode.kind === "add" ? measured.length > 0 : measured.length === targets.length) && (
         <button type="button" className={`${primaryButtonClass} self-start`} onClick={() => persist(points)}>
           Spara mätningen
         </button>

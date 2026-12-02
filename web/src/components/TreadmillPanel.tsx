@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { CalibrationCurve } from "@/components/CalibrationCurve";
 import { TreadmillCalibrator, deviationText, kmhLabel, pace } from "@/components/TreadmillCalibrator";
 import { buttonClass, smallButtonClass } from "@/components/ui/controls";
-import { actualKmh, calibrationProblem, paceToKmh, setKmhFor, type Calibration, type CalibrationPoint } from "@/lib/treadmill";
+import { actualKmh, calibrationProblem, inferUnit, paceToKmh, setKmhFor, uncoveredTargets, type Calibration, type CalibrationPoint } from "@/lib/treadmill";
 import { deleteTreadmill } from "@/app/(app)/lopband/actions";
 import { BandPhotoButton } from "@/components/BandPhoto";
 import { formatDateShort } from "@/lib/format";
@@ -26,12 +26,17 @@ export type BandView = {
   } | null;
 };
 
-/* Farterna i omräkningstabellen, min/km: där bandet är mätt (4:00–3:00)
- * och en bit utanför. Lugnare farter än 4:30 skulle vara linjen förlängd
- * långt utanför mätningen. */
-const TABLE_PACES = [270, 255, 240, 225, 210, 195, 180];
+/* Farterna i omräkningstabellen, min/km: 6:00–3:00, från laktattestets
+ * första steg (10 km/h) till tävlingsfart (2026-12-02). En fart mer än
+ * 0,5 km/h utanför de mätta är linjen förlängd, och markeras så. */
+const TABLE_PACES = [360, 330, 300, 270, 240, 225, 210, 195, 180];
 
-type Open = null | { kind: "new" } | { kind: "again"; band: BandView } | { kind: "loaded"; band: BandView };
+type Open =
+  | null
+  | { kind: "new" }
+  | { kind: "again"; band: BandView }
+  | { kind: "loaded"; band: BandView }
+  | { kind: "add"; band: BandView };
 
 export function TreadmillPanel({ bands, isCoach }: { bands: BandView[]; isCoach: boolean }) {
   const router = useRouter();
@@ -51,7 +56,15 @@ export function TreadmillPanel({ bands, isCoach }: { bands: BandView[]; isCoach:
               ? { kind: "new" }
               : open.kind === "again"
                 ? { kind: "again", treadmillId: open.band.id, name: open.band.name, beltLengthCm: open.band.beltLengthCm }
-                : { kind: "loaded", calibrationId: open.band.calibration!.id, name: open.band.name, beltLengthCm: open.band.beltLengthCm }
+                : open.kind === "add"
+                  ? {
+                      kind: "add",
+                      treadmillId: open.band.id,
+                      name: open.band.name,
+                      beltLengthCm: open.band.beltLengthCm,
+                      existing: open.band.calibration!.points,
+                    }
+                  : { kind: "loaded", calibrationId: open.band.calibration!.id, name: open.band.name, beltLengthCm: open.band.beltLengthCm }
           }
         />
       )}
@@ -101,10 +114,15 @@ export function TreadmillPanel({ bands, isCoach }: { bands: BandView[]; isCoach:
                     {TABLE_PACES.map((p) => {
                       const k = paceToKmh(p);
                       const set = setKmhFor(c, k);
+                      const sets = b.calibration!.points.map((x) => x.setKmh);
+                      const outside = k < Math.min(...sets) - 0.5 || k > Math.max(...sets) + 0.5;
                       return (
-                        <tr key={p} className="border-t border-[var(--line)]">
+                        <tr key={p} className={`border-t border-[var(--line)] ${outside ? "opacity-60" : ""}`}>
                           <td className="py-1.5 pr-3 font-semibold text-[var(--foreground)]">
-                            {pace(k)} <span className="block text-xs font-normal text-[var(--ink-3)]">{kmhLabel(k)} km/h</span>
+                            {pace(k)}{" "}
+                            <span className="block text-xs font-normal text-[var(--ink-3)]">
+                              {kmhLabel(k)} km/h{outside ? " · ej mätt" : ""}
+                            </span>
                           </td>
                           <td className="py-1.5 pr-3 text-[var(--ink-2)]">
                             {pace(actualKmh(c, k))} <span className="block text-xs text-[var(--ink-3)]">{kmhLabel(actualKmh(c, k))} km/h</span>
@@ -125,6 +143,11 @@ export function TreadmillPanel({ bands, isCoach }: { bands: BandView[]; isCoach:
               <button type="button" className={smallButtonClass} onClick={() => setOpen({ kind: "again", band: b })}>
                 {b.calibration ? "Mät igen" : "Mät"}
               </button>
+              {b.calibration && c && !calibrationProblem(c) && uncoveredTargets(b.calibration.points, inferUnit(b.calibration.points)).length > 0 && (
+                <button type="button" className={smallButtonClass} onClick={() => setOpen({ kind: "add", band: b })}>
+                  Lägg till farter
+                </button>
+              )}
               {b.calibration?.mine && (
                 <button type="button" className={smallButtonClass} onClick={() => setOpen({ kind: "loaded", band: b })}>
                   {c?.loadedFactor != null ? "Kontrollmät med löpare igen" : "Kontrollmät med löpare"}

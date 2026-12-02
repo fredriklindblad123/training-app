@@ -147,6 +147,30 @@ export function revolutionsFrom(times: number[]): Revolutions | null {
  * linje, men inte att se om den stämmer; med tre syns en felmätning. */
 export const MIN_SPEEDS = 3;
 
+/** Bandets visningsenhet: min/km eller km/h. */
+export type BeltUnit = "pace" | "kmh";
+
+/** De fasta mätfarterna, km/h, i bandets enhet (2026-12-02, begärt).
+ * 10–20 km/h med jämna mellanrum: stegtestet går 10–16 km/h, tröskel,
+ * intervaller och tävlingsfart 15–20. Förut mättes bara 15–20, och
+ * stegtestets lugna steg låg på linjen förlängd utanför mätningen. Fyra
+ * farter visar också om bandet är rakt hela vägen. De jämna värdena skiljer
+ * sig mellan enheterna: 4:40/km är 12,86 km/h, ett km/h-band ställs på 13. */
+export function calibrationTargets(unit: BeltUnit): number[] {
+  return unit === "pace" ? [3600 / 360, 3600 / 280, 3600 / 225, 3600 / 180] : [10, 13, 16, 20];
+}
+
+/** Enheten ett mätt band visar, gissad ur de inställda farterna: ett
+ * min/km-band ger farter som 17,14 km/h (3:30), ett km/h-band jämna tiondelar. */
+export function inferUnit(points: { setKmh: number }[]): BeltUnit {
+  return points.some((p) => Math.abs(p.setKmh * 10 - Math.round(p.setKmh * 10)) > 0.01) ? "pace" : "kmh";
+}
+
+/** Mätfarterna som inte redan har en mätning inom 0,6 km/h. */
+export function uncoveredTargets(points: { setKmh: number }[], unit: BeltUnit): number[] {
+  return calibrationTargets(unit).filter((k) => !points.some((p) => Math.abs(p.setKmh - k) < 0.6));
+}
+
 /** Gränsen för vad som kan vara bandets eget fel (2026-11-28).
  *
  * Ett band kan gå mycket fel — 15–20 % har uppmätts och är just det
