@@ -46,9 +46,13 @@ function targetsFor(unit: Unit): number[] {
   return unit === "pace" ? [3600 / 240, 3600 / 210, 3600 / 180] : [15, 17.1, 20];
 }
 
+/** Farten i båda enheterna, bandets egen först (2026-12-02, begärt):
+ * "4:00/km (15,0 km/h)" eller "15,0 km/h (4:00/km)". */
 function shown(kmh: number, unit: Unit): string {
-  return unit === "pace" ? `${pace(kmh)}/km` : `${kmhLabel(kmh)} km/h`;
+  return unit === "pace" ? `${pace(kmh)}/km (${kmhLabel(kmh)} km/h)` : `${kmhLabel(kmh)} km/h (${pace(kmh)}/km)`;
 }
+/** Uppmätt fart i båda enheterna: "3:28/km (17,3 km/h)". */
+const both = (kmh: number) => `${pace(kmh)}/km (${kmhLabel(kmh)} km/h)`;
 
 export function pace(kmh: number): string {
   const s = Math.round(kmhToPace(kmh));
@@ -59,7 +63,7 @@ export const kmhLabel = (kmh: number) => kmh.toFixed(1).replace(".", ",");
 /** "Bandet går 2,4 % långsammare än det visar vid 4:00/km." */
 export function deviationText(actual: number, set: number): string {
   const pct = (actual / set - 1) * 100;
-  const at = `vid ${pace(set)}/km`;
+  const at = `vid ${pace(set)}/km (${kmhLabel(set)} km/h)`;
   if (Math.abs(pct) < 0.5) return `Bandet går i stort sett rätt ${at}.`;
   return `Bandet går ${Math.abs(pct).toFixed(1).replace(".", ",")} % ${pct < 0 ? "långsammare" : "fortare"} än det visar ${at}.`;
 }
@@ -230,7 +234,7 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
     }
     const after = targets.findIndex((_, j) => res.next[j] == null);
     const unsure = !r.reliable ? " Osäker mätning: få passager passade ihop, mät om den efteråt." : "";
-    const done = `${shown(setKmh, unit)} klar: verklig fart ${pace(kmhFrom(length, r.period))}/km, ${r.revs} varv.${unsure}`;
+    const done = `${shown(setKmh, unit)} klar: verklig fart ${both(kmhFrom(length, r.period))}, ${r.revs} varv.${unsure}`;
     if (after < 0) {
       // Allt mätt: tillbaka till listan och kurvan. En osäker fart syns där
       // med Mät om.
@@ -399,7 +403,7 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
                     </span>
                     {p ? (
                       <span className="tabular text-sm text-[var(--ink-2)]">
-                        Verklig fart {pace(p.actualKmh)}/km · {p.revs} varv på {Math.round(p.seconds)} s
+                        Verklig fart {both(p.actualKmh)} · {p.revs} varv på {Math.round(p.seconds)} s
                         {p.rejected != null && p.rejected > 0 ? ` · ${p.rejected} passager bortsorterade` : ""}
                         {p.jitterPct != null ? ` · spridning ${String(p.jitterPct).replace(".", ",")} %` : ""}
                       </span>

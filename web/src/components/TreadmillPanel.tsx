@@ -103,10 +103,14 @@ export function TreadmillPanel({ bands, isCoach }: { bands: BandView[]; isCoach:
                       const set = setKmhFor(c, k);
                       return (
                         <tr key={p} className="border-t border-[var(--line)]">
-                          <td className="py-1.5 pr-3 font-semibold text-[var(--foreground)]">{pace(k)}</td>
-                          <td className="py-1.5 pr-3 text-[var(--ink-2)]">{pace(actualKmh(c, k))}</td>
+                          <td className="py-1.5 pr-3 font-semibold text-[var(--foreground)]">
+                            {pace(k)} <span className="block text-xs font-normal text-[var(--ink-3)]">{kmhLabel(k)} km/h</span>
+                          </td>
+                          <td className="py-1.5 pr-3 text-[var(--ink-2)]">
+                            {pace(actualKmh(c, k))} <span className="block text-xs text-[var(--ink-3)]">{kmhLabel(actualKmh(c, k))} km/h</span>
+                          </td>
                           <td className="py-1.5 text-[var(--ink-2)]">
-                            {pace(set)} <span className="text-xs text-[var(--ink-3)]">({kmhLabel(set)} km/h)</span>
+                            {pace(set)} <span className="block text-xs text-[var(--ink-3)]">{kmhLabel(set)} km/h</span>
                           </td>
                         </tr>
                       );

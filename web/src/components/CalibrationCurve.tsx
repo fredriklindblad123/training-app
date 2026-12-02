@@ -126,9 +126,9 @@ export function CalibrationCurve({ calibration, points }: { calibration: Calibra
               strokeWidth={3}
               paintOrder="stroke"
             >
-              <tspan x={cx}>bandet {fmtPace(p.setKmh)}</tspan>
+              <tspan x={cx}>bandet {fmtPace(p.setKmh)} · {p.setKmh.toFixed(1).replace(".", ",")} km/h</tspan>
               <tspan x={cx} dy={10} fill="var(--foreground)" fontWeight={600}>
-                mätt {fmtPace(p.actualKmh)}
+                mätt {fmtPace(p.actualKmh)} · {p.actualKmh.toFixed(1).replace(".", ",")} km/h
               </tspan>
             </text>
           );
