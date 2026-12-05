@@ -47,6 +47,7 @@ import { CameraGuide } from "@/components/CameraGuide";
  *   som saknas, och de läggs ihop med de redan mätta i en ny kalibrering */
 
 type Unit = BeltUnit;
+type Method = "kamera" | "knack" | "egen" | "fart";
 
 /** Farterna som ska mätas i ett läge. Sista farten byts mot bandets högsta
  * när bandet inte går upp i 3:00/km. */
@@ -188,7 +189,10 @@ function CalibratorBody({
   const lengthOk = length >= 100 && length <= 1000;
   const single = mode.kind === "loaded";
   const [unit, setUnit] = useState<Unit>(draft?.unit ?? (mode.kind === "add" ? inferUnit(mode.existing) : "pace"));
-  const [method, setMethod] = useState<"kamera" | "knack" | "egen">("kamera");
+  const [method, setMethod] = useState<Method>("kamera");
+  // Känd fart (2026-12-05, begärt): bandets verkliga fart skrivs in direkt,
+  // en ruta per fart, när den redan är känd.
+  const [known, setKnown] = useState<string[]>([]);
   // Egna siffror (2026-12-01, begärt): varv och sekunder skrivs in för hand.
   const [ownRevs, setOwnRevs] = useState("");
   const [ownSecs, setOwnSecs] = useState("");
@@ -358,6 +362,27 @@ function CalibratorBody({
     return { ok: true, next };
   }
 
+  /** Känd fart: alla ifyllda rutor på en gång, sparas som en mätning. */
+  function applyKnown() {
+    const next = [...points];
+    let any = false;
+    for (let i = 0; i < targets.length; i++) {
+      const t = (known[i] ?? "").trim();
+      if (!t) continue;
+      const v = parseBeltSpeed(t);
+      if (!v) return setError(`"${t}" går inte att läsa. Skriv till exempel 3:51 eller 15,6.`);
+      const off = pointProblem(targets[i], v.kmh);
+      if (off) return setError(`${off} Kontrollera farten för ${shown(targets[i], unit)}.`);
+      next[i] = { setKmh: targets[i], actualKmh: v.kmh, revs: 0, seconds: 0, method: "fart" };
+      any = true;
+    }
+    if (!any) return setError("Skriv minst en verklig fart.");
+    setError(null);
+    setKnown([]);
+    setPoints(next);
+    persist(next);
+  }
+
   /** Egna siffror: varv och sekunder, till exempel med stoppur. */
   function addOwn(i: number) {
     const revs = Number(ownRevs.replace(",", "."));
@@ -467,10 +492,17 @@ function CalibratorBody({
                 { k: "kamera", l: "kameran" },
                 { k: "knack", l: "knackningar" },
                 { k: "egen", l: "egna siffror" },
+                { k: "fart", l: "känd fart" },
               ]}
-              onChange={(m) => setMethod(m as "kamera" | "knack" | "egen")}
+              onChange={(m) => setMethod(m as Method)}
             />
-            {method !== "egen" && (
+            {method === "fart" && (
+              <p className="text-xs text-[var(--ink-3)]">
+                Skriv bandets verkliga fart vid varje inställning, som min/km (3:51) eller km/h (15,6), och tryck Använd
+                farterna.
+              </p>
+            )}
+            {(method === "kamera" || method === "knack") && (
             <label className="flex flex-col gap-1 text-sm">
               Testtid per fart, sekunder
               <input value={secondsText} onChange={(e) => setSecondsText(e.target.value)} inputMode="numeric" className={`${fieldClass} w-24`} />
@@ -500,7 +532,8 @@ function CalibratorBody({
                     </span>
                     {p ? (
                       <span className="tabular text-sm text-[var(--ink-2)]">
-                        Verklig fart {both(p.actualKmh)} · {p.revs} varv på {Math.round(p.seconds)} s
+                        Verklig fart {both(p.actualKmh)}
+                        {p.method === "fart" ? " · angiven" : ` · ${p.revs} varv på ${Math.round(p.seconds)} s`}
                         {p.rejected != null && p.rejected > 0 ? ` · ${p.rejected} passager bortsorterade` : ""}
                         {p.jitterPct != null ? ` · spridning ${String(p.jitterPct).replace(".", ",")} %` : ""}
                       </span>
@@ -513,7 +546,22 @@ function CalibratorBody({
                       </span>
                     ) : null}
                   </div>
-                  {measuring == null && (
+                  {measuring == null && method === "fart" && (
+                    <input
+                      value={known[i] ?? ""}
+                      onChange={(e) => {
+                        const next = [...known];
+                        next[i] = e.target.value;
+                        setKnown(next);
+                      }}
+                      placeholder={p ? "ny fart" : unit === "pace" ? "3:51" : "15,6"}
+                      inputMode="decimal"
+                      aria-label={`Verklig fart när bandet står på ${shown(k, unit)}`}
+                      className={`${fieldClass} w-24`}
+                      disabled={!ready || !valid}
+                    />
+                  )}
+                  {measuring == null && method !== "fart" && (
                     <button
                       type="button"
                       className={i === nextIndex ? primaryButtonClass : buttonClass}
@@ -582,9 +630,20 @@ function CalibratorBody({
             );
           })}
         </ol>
+        {method === "fart" && measuring == null && (
+          <button
+            type="button"
+            className={`${primaryButtonClass} self-start`}
+            disabled={!ready || known.every((t) => !(t ?? "").trim())}
+            style={{ opacity: ready && known.some((t) => (t ?? "").trim()) ? 1 : 0.4 }}
+            onClick={applyKnown}
+          >
+            Använd farterna
+          </button>
+        )}
       </div>
 
-      {measuring != null && method !== "egen" && (
+      {measuring != null && (method === "kamera" || method === "knack") && (
         <BeltCounter
           method={method}
           seconds={secondsFor(targets[measuring], seconds)}

@@ -230,8 +230,9 @@ export type CalibrationPoint = {
   rejected?: number;
   jitterPct?: number;
   /** Hur varven räknades: kameran, knackningar, eller egna siffror (varv
-   * och sekunder, till exempel med stoppur). */
-  method: "kamera" | "knack" | "egen";
+   * och sekunder, till exempel med stoppur). "fart": verklig fart angiven
+   * direkt, när den redan är känd (2026-12-05); revs och seconds är då 0. */
+  method: "kamera" | "knack" | "egen" | "fart";
 };
 
 export type Calibration = {

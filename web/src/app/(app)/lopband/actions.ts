@@ -12,7 +12,7 @@ function validPoint(p: CalibrationPoint): boolean {
   return (
     Number.isFinite(p.setKmh) && p.setKmh >= 4 && p.setKmh <= 30 &&
     Number.isFinite(p.actualKmh) && p.actualKmh >= 3 && p.actualKmh <= 35 &&
-    p.revs >= 5 && p.seconds > 0
+    (p.method === "fart" || (p.revs >= 5 && p.seconds > 0))
   );
 }
 
