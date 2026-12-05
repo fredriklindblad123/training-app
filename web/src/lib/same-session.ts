@@ -116,7 +116,8 @@ export type SameSessionGroup = { key: string; name: string; times: SameTime[] };
  * gånger långsammare än medianen av de övriga arbetsvarven. 31/10 blev
  * annars "4x4 min" sex rep — uppvärmningen på 3,1 km i 5:07/km gick under
  * 6:00-gränsen nedan. Mätt mot passnamnen: 17 pass fick rätt antal rep,
- * inget blev fel. */
+ * inget blev fel. 2026-12-05: också tydligt långsammare än repet bredvid
+ * (migration 20261205120000_merged_splits_edge_neighbour). */
 export function withoutEdgeLaps<L extends { split_index: number; distance_meters: number | null; duration_seconds: number | null }>(
   work: L[],
   allLaps: { split_index: number }[],
@@ -128,9 +129,20 @@ export function withoutEdgeLaps<L extends { split_index: number; distance_meters
   const inner = work.filter((l) => l.split_index !== first && l.split_index !== last).map(pace);
   if (inner.length === 0) return work;
   const med = median(inner);
-  return work.filter(
-    (l) => !((l.split_index === first || l.split_index === last) && (l.distance_meters ?? 0) >= 800 && pace(l) >= med * 1.15),
-  );
+  // Repet bredvid (2026-12-05, samma som granne i merged_splits): närmaste
+  // inre arbetsvarv på minst 45 s. Kantvarvet ska vara tydligt långsammare
+  // än det också — annars blev Alices första 6-minutare (3:37) uppvärmning,
+  // för att sex 30-sekundersrep i 3:03 drog ner medianen.
+  const sorted = work
+    .filter((l) => l.split_index !== first && l.split_index !== last && (l.duration_seconds ?? 0) >= 45)
+    .sort((a, b) => a.split_index - b.split_index);
+  const neighbour = (l: L) =>
+    l.split_index === first ? sorted.find((x) => x.split_index > l.split_index) : [...sorted].reverse().find((x) => x.split_index < l.split_index);
+  return work.filter((l) => {
+    if (!(l.split_index === first || l.split_index === last) || (l.distance_meters ?? 0) < 800 || pace(l) < med * 1.15) return true;
+    const n = neighbour(l);
+    return n != null && pace(l) < pace(n) * 1.15;
+  });
 }
 
 /** Ett pass delat i arbetsvarv per replängd, i den ordning delarna kom. */
