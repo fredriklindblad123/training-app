@@ -112,11 +112,73 @@ function readDraft(key: string): Draft | null {
 }
 const SAVE_FAILED = "Det gick inte att spara. Ladda om sidan och tryck Spara mätningen — farterna finns kvar.";
 
+/* Ett utkast tas inte in av sig självt (2026-12-05, begärt: ett nytt band
+   öppnades med namn och värden från ett tidigare band). Finns en osparad
+   mätning med farter frågar vyn om den ska fortsätta eller börja om; ett
+   utkast utan mätta farter kastas, och ett nytt band börjar då tomt. */
 export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: () => void }) {
   const draftKey = `lopband-matning:${
     mode.kind === "new" ? "nytt" : mode.kind === "again" ? mode.treadmillId : mode.kind === "add" ? `${mode.treadmillId}:lagg-till` : mode.calibrationId
   }`;
-  const [draft] = useState<Draft | null>(() => readDraft(draftKey));
+  const [found] = useState<{ draft: Draft; count: number } | null>(() => {
+    const d = readDraft(draftKey);
+    const count = d
+      ? targetList(mode, d.unit, d.topText).filter((k) => d.points.some((p) => p != null && Math.abs(p.setKmh - k) < 0.05)).length
+      : 0;
+    if (d && count === 0) removeDraft(draftKey);
+    return d && count > 0 ? { draft: d, count } : null;
+  });
+  const [choice, setChoice] = useState<"continue" | "fresh" | null>(found ? null : "fresh");
+
+  if (found && choice == null) {
+    const d = found.draft;
+    return (
+      <div className="flex flex-col gap-3 rounded-[14px] border border-[var(--line)] p-4">
+        <h3 className="display text-lg font-semibold text-[var(--foreground)]">Osparad mätning</h3>
+        <p className="text-sm text-[var(--ink-2)]">
+          Det finns en mätning i telefonen som inte sparades
+          {d.name.trim() ? `: ${d.name.trim()}` : ""}, {found.count} {found.count === 1 ? "fart mätt" : "farter mätta"}.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={primaryButtonClass}
+            onClick={() => {
+              removeDraft(draftKey);
+              setChoice("fresh");
+            }}
+          >
+            {mode.kind === "new" ? "Mät ett nytt band" : "Börja om"}
+          </button>
+          <button type="button" className={buttonClass} onClick={() => setChoice("continue")}>
+            Fortsätt den osparade
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <CalibratorBody mode={mode} onClose={onClose} draftKey={draftKey} draft={choice === "continue" ? (found?.draft ?? null) : null} />
+  );
+}
+
+function removeDraft(key: string) {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {}
+}
+
+function CalibratorBody({
+  mode,
+  onClose,
+  draftKey,
+  draft,
+}: {
+  mode: Mode;
+  onClose: () => void;
+  draftKey: string;
+  draft: Draft | null;
+}) {
   const [photo, setPhoto] = useState<File | null>(null);
   const photoUrl = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
   const router = useRouter();
@@ -555,7 +617,7 @@ export function TreadmillCalibrator({ mode, onClose }: { mode: Mode; onClose: ()
 
       {draft && draft.points.some((p) => p != null) && !saved && (
         <p className="text-xs text-[var(--ink-3)]">
-          Fortsätter mätningen från tidigare: {draft.points.filter((p) => p != null).length} av {targets.length} farter mätta.
+          Fortsätter den osparade mätningen: {measured.length} av {targets.length} farter mätta.
         </p>
       )}
       {error && (
