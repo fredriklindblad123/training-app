@@ -60,6 +60,8 @@ import {
   type GearRep,
 } from "@/lib/training-gears";
 import { GearSessionChart } from "@/components/charts/GearSessionChart";
+import { SignalChart } from "@/components/charts/SignalChart";
+import { fetchRecoverySignals } from "@/lib/recovery-signals";
 import { computeEasyDiscipline, easyBandFrom } from "@/lib/easy-discipline";
 import { computeLoadRamp, RAMP_WARN } from "@/lib/load-ramp";
 import {
@@ -390,6 +392,9 @@ export default async function TrendsPage({
 
 
   const vo2max = computeVo2maxTrend(sessions);
+  // Vilopuls, HRV och puls vid distansfart — separata linjer, inget
+  // formindex (se lib/recovery-signals.ts för varför).
+  const signals = await fetchRecoverySignals(supabase, scopedUserId, weekSeries);
 
   // --- B. Intensitetsfördelning (P1.3) --------------------------------------
   const intensityWeeks: IntensityWeek[] = weekSeries.map((wk) => {
@@ -951,6 +956,103 @@ export default async function TrendsPage({
           </HowCalculated>
         </section>
       )}
+
+      {/* ===== Vilopuls och puls vid distansfart (2026-12-05) =====
+          Begärt som ett sammanvägt formindex; underkänt av dataverifieringen
+          (lib/recovery-signals.ts). Det som bär visas var för sig. */}
+      {(signals.restingHr.some((w) => w.value != null) || signals.easyHr.some((w) => w.value != null)) && (() => {
+        const fmt = (v: number) => String(Math.round(v));
+        const lastRest = [...signals.restingHr].reverse().find((w) => w.value != null);
+        const lastEasy = [...signals.easyHr].reverse().find((w) => w.value != null);
+        const hasHrv = signals.hrv.some((w) => w.value != null);
+        const daily = (pts: typeof signals.restingHr, what: string, u: string) =>
+          pts.map((w) => ({
+            week: w.week,
+            value: w.value,
+            band: w.base ? { lo: w.base.q1, hi: w.base.q3 } : null,
+            tip:
+              w.value == null
+                ? `v. ${formatDateShort(w.week)}: för få dygn`
+                : `v. ${formatDateShort(w.week)}: ${what} ${fmt(w.value)} ${u}${w.base ? `, de åtta veckorna före ${fmt(w.base.q1)}–${fmt(w.base.q3)}` : ""}`,
+          }));
+        const signed = (v: number) => (Math.round(v) === 0 ? "±0" : `${v > 0 ? "+" : "−"}${Math.abs(Math.round(v))}`);
+        return (
+          <CollapsibleSection
+            title="Vilopuls och puls vid distansfart"
+            meta="var för sig, inte ett formmått"
+            headline={
+              <span className="text-sm text-[var(--ink-2)]">
+                {lastRest?.value != null ? `Vilopuls ${fmt(lastRest.value)} senaste veckan` : "Vilopuls saknas"}
+                {lastRest?.base ? ` (vanligt ${fmt(lastRest.base.q1)}–${fmt(lastRest.base.q3)})` : ""}
+                {lastEasy?.value != null ? `. Puls vid distansfart ${signed(lastEasy.value)} slag mot det vanliga.` : "."}
+              </span>
+            }
+          >
+            <div className="flex flex-col gap-5">
+              <div className="flex flex-col gap-1">
+                <h3 className="text-sm font-semibold text-[var(--foreground)]">Vilopuls</h3>
+                <p className="text-xs text-[var(--ink-3)]">
+                  Slag per minut, veckans median ur klockan. Grått: mittenhälften av de åtta veckorna före.
+                </p>
+                <SignalChart weeks={daily(signals.restingHr, "vilopuls", "slag")} races={signals.races} ariaLabel="Vilopuls vecka för vecka" />
+              </div>
+              {hasHrv && (
+                <div className="flex flex-col gap-1">
+                  <h3 className="text-sm font-semibold text-[var(--foreground)]">HRV över natten</h3>
+                  <p className="text-xs text-[var(--ink-3)]">
+                    Millisekunder, veckans median. Säger i stort sett samma sak som vilopulsen, åt andra hållet.
+                  </p>
+                  <SignalChart weeks={daily(signals.hrv, "HRV", "ms")} races={signals.races} ariaLabel="HRV vecka för vecka" />
+                </div>
+              )}
+              <div className="flex flex-col gap-1">
+                <h3 className="text-sm font-semibold text-[var(--foreground)]">Puls vid distansfart</h3>
+                <p className="text-xs text-[var(--ink-3)]">
+                  Slag över eller under hennes vanliga puls vid samma fart, fyra veckor i taget. Streckat: som vanligt.
+                  Grått: osäkerheten.
+                </p>
+                <SignalChart
+                  weeks={signals.easyHr.map((w) => ({
+                    week: w.week,
+                    value: w.value,
+                    band: w.value != null && w.margin != null ? { lo: w.value - w.margin, hi: w.value + w.margin } : null,
+                    tip:
+                      w.value == null
+                        ? `v. ${formatDateShort(w.week)}: ${w.n} distanspass på fyra veckor, för få`
+                        : `v. ${formatDateShort(w.week)}: ${signed(w.value)} slag (±${Math.round(w.margin ?? 0)}), ${w.n} pass`,
+                  }))}
+                  races={signals.races}
+                  zeroLabel="som vanligt"
+                  ariaLabel="Puls vid distansfart mot det vanliga, fyra veckor i taget"
+                />
+              </div>
+              {signals.races.length > 0 && (
+                <p className="text-xs text-[var(--ink-3)]">
+                  <span aria-hidden>▼</span> tävling ({signals.races.length} i perioden). Håll eller tryck på en markering för resultatet.
+                </p>
+              )}
+              <HowCalculated>
+                <p>
+                  Det här är inte ett formindex. Ett sammanvägt mått av puls, fart, vilopuls, HRV och känsla prövades mot
+                  hennes lopp i december 2026 och följde dem inte: sambandet var 0,35, 0,07 och −0,03 en, två och tre
+                  veckor före loppen, med bara nio lopp att jämföra mot. Loppen själva skiljer lika mycket på en vecka
+                  som över en säsong.
+                </p>
+                <p>
+                  Vilopulsen följer belastning, sömn och årstid. En vecka utanför det grå säger att något är annorlunda,
+                  inte vad. Punkten ritas bara när minst fem av veckans sju dygn har ett värde.
+                </p>
+                <p>
+                  Puls vid distansfart jämför distanspassen ute på minst 20 minuter med hennes egna pass de sex
+                  månaderna före, vid samma fart med backar inräknade. Den syns tydligt efter uppehåll och sjukdom.
+                  Skillnader på några få slag är brus. Punkten ritas bara med minst fyra pass på fyra veckor.
+                </p>
+                <p>Repfarten jämförs i Samma pass igen. Garmins känsla och dagboken är för glesa för en linje.</p>
+              </HowCalculated>
+            </div>
+          </CollapsibleSection>
+        );
+      })()}
 
       {/* ===== Samma pass igen (2026-11-21) =====
           Ersätter formkurvan som formjämförelse. Se lib/same-session.ts för
