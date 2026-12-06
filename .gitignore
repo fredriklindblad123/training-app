@@ -11,3 +11,6 @@ node_modules/
 
 # Office-låsfiler (skapas när ett dokument är öppet i Excel/Word)
 ~$*
+
+# Sidoverksamheten Banträning har ett eget git-repo (se bantraning/README.md)
+bantraning/
