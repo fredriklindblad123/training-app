@@ -48,7 +48,7 @@ const ZONE_FILL: Record<EasyZone, string> = {
 
 const BUCKETS: EasyLengthBucket[] = ["alla", "kort", "medel", "lang"];
 
-export function EasyDiscipline({ data }: { data: EasyDisciplineData }) {
+export function EasyDiscipline({ data, note = null }: { data: EasyDisciplineData; note?: string | null }) {
   const [bucket, setBucket] = useState<EasyLengthBucket>("alla");
   const [paceKey, setPaceKey] = useState<string>("alla");
   const { band } = data;
@@ -98,6 +98,7 @@ export function EasyDiscipline({ data }: { data: EasyDisciplineData }) {
           {band.ceiling} slag — taket för vad ett lugnt pass får vara. Filtrera på längd och fart
           för att hålla den ena konstant och se hur mycket pulsen ändå varierar.
         </p>
+        {note && <p className="mt-1 max-w-3xl text-sm text-[var(--ink-3)]">{note}</p>}
       </div>
 
       <div className="rounded-lg border border-[var(--line)] bg-[var(--surface)] p-4">

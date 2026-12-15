@@ -5,10 +5,11 @@ import type { LabZoneSet, LactateTestStep } from "@/lib/zone-sources";
  * lactate_tests + lactate_samples. Se migrationen 20261129120000.
  *
  * FALLGROPAR
- * - Trösklarna räknas inte fram här. De sätts av den som tolkat testet.
- *   Att hitta LT1/LT2 ur en kurva är en metodfråga (fast 2/4 mmol, Dmax,
- *   baslinje + 1 ...) och ger olika svar på samma test; ett eget sätt
- *   skulle vara ett nytt mått som först måste prövas mot data.
+ * - Trösklarna sätts av den som tolkat testet. Appen föreslår dem ur
+ *   kurvan sedan 2026-12-15 (lib/lactate-thresholds.ts, prövat mot
+ *   Aktivitus 29/9), men det sparade är alltid tolkarens.
+ * - Ett aktivt test (active) gäller från sitt datum och framåt, se
+ *   lib/threshold-history.ts.
  * - Mätare skiljer sig. Ett laboratorievärde och ett TaiDoc-värde är inte
  *   samma skala, så mätaren visas alltid bredvid testet.
  * - Farten är verklig fart. På ett mätt löpband är den omräknad med
@@ -63,6 +64,8 @@ export type LactateTest = {
   zoneSetId: string | null;
   /** Det planerade pass laktatet matades in mot (per planerad intervall). */
   plannedWorkoutId: string | null;
+  /** Testets trösklar är löparens från testdatumet (migrationen 20261215120000). */
+  active: boolean;
   samples: LactateSample[];
 };
 
@@ -77,6 +80,7 @@ type TestRow = {
   analyzer: string;
   zone_set_id: string | null;
   planned_workout_id: string | null;
+  active?: boolean;
   lt1_hr: number | null;
   lt1_speed_kmh: number | string | null;
   lt2_hr: number | null;
@@ -108,7 +112,7 @@ export async function loadLactateTests(
   const { data, error } = await supabase
     .from("lactate_tests")
     .select(
-      "id, tested_on, kind, surface, incline_pct, analyzer, zone_set_id, planned_workout_id, lt1_hr, lt1_speed_kmh, lt2_hr, lt2_speed_kmh, note, treadmills(name), activities(id, name), lactate_samples(seq, label, offset_seconds, speed_kmh, belt_speed_kmh, heart_rate, lactate_mmol, rpe, split_index, garmin_speed_kmh, garmin_heart_rate)",
+      "id, tested_on, kind, surface, incline_pct, analyzer, zone_set_id, planned_workout_id, active, lt1_hr, lt1_speed_kmh, lt2_hr, lt2_speed_kmh, note, treadmills(name), activities(id, name), lactate_samples(seq, label, offset_seconds, speed_kmh, belt_speed_kmh, heart_rate, lactate_mmol, rpe, split_index, garmin_speed_kmh, garmin_heart_rate)",
     )
     .eq("user_id", userId)
     .order("tested_on", { ascending: false })
@@ -130,6 +134,7 @@ export async function loadLactateTests(
     note: r.note,
     zoneSetId: r.zone_set_id,
     plannedWorkoutId: r.planned_workout_id,
+    active: r.active ?? false,
     samples: [...r.lactate_samples]
       .sort((a, b) => a.seq - b.seq)
       .map((s) => ({
@@ -183,6 +188,7 @@ export function legacyStepTest(zoneSet: LabZoneSet, steps: LactateTestStep[]): L
     note: null,
     zoneSetId: zoneSet.id,
     plannedWorkoutId: null,
+    active: true,
     samples: steps
       .filter((s) => s.lactateMmol != null)
       .map((s, i) => ({

@@ -6,6 +6,7 @@ import { buttonClass, fieldClass, primaryButtonClass, textareaClass } from "@/co
 import { ANALYZERS, STEP_PROTOCOL, SURFACE_LABELS } from "@/lib/lactate-tests";
 import { parseBeltSpeed, setKmhFor, type Calibration } from "@/lib/treadmill";
 import { saveLactateTest, type SampleInput } from "@/app/(app)/laktat/actions";
+import { SUGGESTION_METHOD, suggestThresholds } from "@/lib/lactate-thresholds";
 
 /* Formuläret för ett nytt laktattest (2026-11-29).
  *
@@ -159,6 +160,43 @@ export function LactateTestForm({
     if (k === "steg") setSurface("lopband");
   }
 
+  /* Appens förslag ur kurvan (lib/lactate-thresholds.ts), räknat på det som
+   * fyllts i hittills. Fyller bara i fälten; tolkaren justerar. */
+  const [suggestNote, setSuggestNote] = useState<string | null>(null);
+  function fillSuggestion() {
+    const pts = rows
+      .filter((r) => r.label !== "Vila" && r.speed.trim() && r.mmol.trim())
+      .map((r) => ({ speedKmh: parseBeltSpeed(r.speed)?.kmh ?? NaN, heartRate: num(r.hr), lactateMmol: num(r.mmol) ?? NaN }))
+      .filter((p) => Number.isFinite(p.speedKmh) && Number.isFinite(p.lactateMmol))
+      .map((p) => ({ ...p, heartRate: p.heartRate != null && Number.isFinite(p.heartRate) ? p.heartRate : null }));
+    const sg = suggestThresholds(pts);
+    setLt({
+      lt1Hr: sg.lt1?.heartRate != null ? String(sg.lt1.heartRate) : "",
+      lt1Speed: sg.lt1 ? kmhTxt(sg.lt1.speedKmh) : "",
+      lt2Hr: sg.lt2?.heartRate != null ? String(sg.lt2.heartRate) : "",
+      lt2Speed: sg.lt2 ? kmhTxt(sg.lt2.speedKmh) : "",
+    });
+    setSuggestNote(sg.missing ?? "Förslaget är ifyllt. Justera innan du sparar.");
+  }
+  const suggestBlock = (
+    <div className="flex flex-col gap-1">
+      <button type="button" className={`${buttonClass} self-start`} onClick={fillSuggestion}>
+        Fyll i appens förslag ur kurvan
+      </button>
+      {suggestNote && <span className="text-sm text-[var(--ink-2)]">{suggestNote}</span>}
+      <span className="text-xs text-[var(--ink-3)]">{SUGGESTION_METHOD}</span>
+    </div>
+  );
+  const activeLabel = (
+    <span>
+      Gör till aktivt test
+      <span className="block text-xs text-[var(--ink-3)]">
+        Trösklarna gäller från testdatumet och framåt: plan mot utfall och Form räknar mot dem. Pass före testet räknas
+        mot trösklarna som gällde då.
+      </span>
+    </span>
+  );
+
   function setRow(i: number, patch: Partial<Row>) {
     setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   }
@@ -291,6 +329,7 @@ export function LactateTestForm({
       {kind === "steg" && (
         <div className="flex flex-col gap-2">
           <span className="text-sm">Trösklarna, om testet är tolkat</span>
+          {suggestBlock}
           <div className="grid grid-cols-2 gap-3">
             <label className="flex flex-col gap-1 text-sm">
               LT1, puls
@@ -311,12 +350,7 @@ export function LactateTestForm({
           </div>
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" checked={useAsThresholds} onChange={(e) => setUseAsThresholds(e.target.checked)} className="mt-1" />
-            <span>
-              Använd som löparens trösklar
-              <span className="block text-xs text-[var(--ink-3)]">
-                Pulsen för LT1 och LT2 ersätter de sparade, och plan mot utfall och Form räknar mot dem.
-              </span>
-            </span>
+            {activeLabel}
           </label>
         </div>
       )}
@@ -597,6 +631,7 @@ export function LactateTestForm({
       {kind === "steg" && (
         <div className="flex flex-col gap-2">
           <span className="text-sm">Trösklarna, om testet är tolkat</span>
+          {suggestBlock}
           <div className="grid grid-cols-2 gap-3">
             <label className="flex flex-col gap-1 text-sm">
               LT1, puls
@@ -617,12 +652,7 @@ export function LactateTestForm({
           </div>
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" checked={useAsThresholds} onChange={(e) => setUseAsThresholds(e.target.checked)} className="mt-1" />
-            <span>
-              Använd som löparens trösklar
-              <span className="block text-xs text-[var(--ink-3)]">
-                Pulsen för LT1 och LT2 ersätter de sparade, och plan mot utfall och Form räknar mot dem.
-              </span>
-            </span>
+            {activeLabel}
           </label>
         </div>
       )}

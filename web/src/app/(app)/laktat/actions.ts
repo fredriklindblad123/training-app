@@ -29,7 +29,7 @@ export type LactateTestInput = {
   lt2Hr: number | null;
   lt2SpeedKmh: number | null;
   note: string | null;
-  /** Stegtest: gör testets trösklar till löparens (profiles.lt1_hr/lt2_hr). */
+  /** Stegtest: gör testet aktivt — dess trösklar gäller från testdatumet. */
   useAsThresholds: boolean;
   samples: SampleInput[];
   /** Det planerade laktattestet som mätningen hör till (dagvyn). */
@@ -94,6 +94,7 @@ export async function saveLactateTest(input: LactateTestInput): Promise<{ ok: tr
       lt2_speed_kmh: input.lt2SpeedKmh,
       note: input.note?.trim() || null,
       planned_workout_id: input.plannedWorkoutId ?? null,
+      active: input.kind === "steg" && input.useAsThresholds && (input.lt1Hr != null || input.lt2Hr != null),
     })
     .select("id")
     .single();
@@ -118,29 +119,123 @@ export async function saveLactateTest(input: LactateTestInput): Promise<{ ok: tr
     return { ok: false, error: "Kunde inte spara mätvärdena." };
   }
 
-  if (input.kind === "steg" && input.useAsThresholds && (input.lt1Hr != null || input.lt2Hr != null)) {
+  if (input.kind === "steg" && input.useAsThresholds) await syncProfileThresholds(supabase, userId, null);
+
+  revalidateThresholdViews();
+  return { ok: true };
+}
+
+type Supa = Awaited<ReturnType<typeof createClient>>;
+
+function revalidateThresholdViews() {
+  revalidatePath("/laktat");
+  revalidatePath("/trender");
+  revalidatePath("/dashboard");
+  revalidatePath("/settings");
+  revalidatePath("/calendar", "layout");
+}
+
+/* Profilens trösklar är "trösklarna nu" (lib/threshold-history.ts): det
+ * senaste aktiva testets. Körs efter varje ändring av vilket test som är
+ * aktivt eller av ett aktivt tests trösklar.
+ *
+ * Finns inget aktivt test kvar rensas profilen bara om den fortfarande har
+ * det borttagna testets värden — handinmatade trösklar under Inställningar
+ * får stå kvar. */
+async function syncProfileThresholds(
+  supabase: Supa,
+  userId: string,
+  removed: { lt1Hr: number | null; lt2Hr: number | null } | null,
+) {
+  const { data: latest } = await supabase
+    .from("lactate_tests")
+    .select("tested_on, lt1_hr, lt2_hr")
+    .eq("user_id", userId)
+    .eq("kind", "steg")
+    .eq("active", true)
+    .order("tested_on", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (latest) {
     await supabase
       .from("profiles")
       .update({
-        ...(input.lt1Hr != null ? { lt1_hr: input.lt1Hr } : {}),
-        ...(input.lt2Hr != null
-          ? { lt2_hr: input.lt2Hr, lt2_source: "test_lactate", lt2_measured_on: input.testedOn }
-          : {}),
+        lt1_hr: latest.lt1_hr,
+        lt2_hr: latest.lt2_hr,
+        lt2_source: latest.lt2_hr != null ? "test_lactate" : null,
+        lt2_measured_on: latest.lt2_hr != null ? latest.tested_on : null,
       })
       .eq("id", userId);
+    return;
   }
-
-  revalidatePath("/laktat");
-  revalidatePath("/trender");
-  return { ok: true };
+  if (!removed) return;
+  const { data: prof } = await supabase.from("profiles").select("lt1_hr, lt2_hr").eq("id", userId).maybeSingle();
+  if (prof && prof.lt1_hr === removed.lt1Hr && prof.lt2_hr === removed.lt2Hr) {
+    await supabase
+      .from("profiles")
+      .update({ lt1_hr: null, lt2_hr: null, lt2_source: null, lt2_measured_on: null })
+      .eq("id", userId);
+  }
 }
 
 export async function deleteLactateTest(formData: FormData) {
   const supabase = await createClient();
   const id = formData.get("test_id") as string;
   if (!id) return;
+  const { data: t } = await supabase
+    .from("lactate_tests")
+    .select("user_id, active, lt1_hr, lt2_hr")
+    .eq("id", id)
+    .maybeSingle();
   await supabase.from("lactate_tests").delete().eq("id", id);
-  revalidatePath("/laktat");
+  if (t?.active) await syncProfileThresholds(supabase, t.user_id, { lt1Hr: t.lt1_hr, lt2Hr: t.lt2_hr });
+  revalidateThresholdViews();
+}
+
+/* Ett stegtests tolkade trösklar, och om testet är aktivt (2026-12-15,
+ * begärt). Ett aktivt test gäller från sitt datum och framåt; se
+ * lib/threshold-history.ts. */
+export async function saveTestThresholds(input: {
+  testId: string;
+  lt1Hr: number | null;
+  lt1SpeedKmh: number | null;
+  lt2Hr: number | null;
+  lt2SpeedKmh: number | null;
+  active: boolean;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const supabase = await createClient();
+  const { data: t } = await supabase
+    .from("lactate_tests")
+    .select("user_id, kind, active, lt1_hr, lt2_hr")
+    .eq("id", input.testId)
+    .maybeSingle();
+  if (!t) return { ok: false, error: "Hittar inte testet." };
+  if (t.kind !== "steg") return { ok: false, error: "Bara stegtest har trösklar." };
+  if (!okNum(input.lt1Hr, 80, 230) || !okNum(input.lt2Hr, 80, 230)) return { ok: false, error: "En puls ser inte rätt ut." };
+  if (!okNum(input.lt1SpeedKmh, 4, 35) || !okNum(input.lt2SpeedKmh, 4, 35)) return { ok: false, error: "En fart ser inte rätt ut." };
+  if (input.lt1Hr != null && input.lt2Hr != null && input.lt1Hr >= input.lt2Hr) {
+    return { ok: false, error: "LT1 ska ligga under LT2." };
+  }
+  if (input.active && input.lt1Hr == null && input.lt2Hr == null) {
+    return { ok: false, error: "Ett aktivt test behöver minst en tröskel i puls." };
+  }
+  const { error } = await supabase
+    .from("lactate_tests")
+    .update({
+      lt1_hr: input.lt1Hr,
+      lt1_speed_kmh: input.lt1SpeedKmh,
+      lt2_hr: input.lt2Hr,
+      lt2_speed_kmh: input.lt2SpeedKmh,
+      active: input.active,
+    })
+    .eq("id", input.testId);
+  if (error) return { ok: false, error: "Kunde inte spara trösklarna." };
+  if (input.active || t.active) {
+    await syncProfileThresholds(supabase, t.user_id, t.active && !input.active ? { lt1Hr: t.lt1_hr, lt2Hr: t.lt2_hr } : null);
+  }
+  revalidateThresholdViews();
+  return { ok: true };
 }
 
 /* Laktat från ett pass, inmatat i varvtabellen (2026-11-30, begärt). Ett

@@ -10,6 +10,42 @@ import { CollapsibleSection } from "@/components/ui/CollapsibleSection";
 import { AthleteSwitcher } from "@/components/AthleteSwitcher";
 import { LactateTestCard, testMeta } from "@/components/LactateTestCard";
 import { buttonClass, primaryButtonClass } from "@/components/ui/controls";
+import type { ActiveStatus } from "@/components/ThresholdPanel";
+import { formatDateShort } from "@/lib/format";
+
+const dayLabel = (d: string) => `${formatDateShort(d)} ${d.slice(0, 4)}`;
+/** Dagen före, som YYYY-MM-DD. */
+const dayBefore = (d: string) => {
+  const t = new Date(`${d}T12:00:00Z`);
+  t.setUTCDate(t.getUTCDate() - 1);
+  return t.toISOString().slice(0, 10);
+};
+
+/* Om ett stegtest är aktivt och när dess trösklar gäller, i klartext
+ * (2026-12-15, begärt: det ska vara tydligt vilket test som är aktivt, och
+ * ett nytt test gäller bara framåt). Se lib/threshold-history.ts. */
+function activeInfo(t: LactateTest, activeTests: LactateTest[]): { status: ActiveStatus; text: string } {
+  if (!t.active) {
+    return {
+      status: { kind: "inactive" },
+      text: "Testets trösklar används inte. Gör det aktivt för att räkna passen mot dem från testdatumet.",
+    };
+  }
+  const i = activeTests.findIndex((a) => a.id === t.id);
+  const next = activeTests[i + 1] ?? null;
+  const first = i === 0;
+  const status: ActiveStatus = {
+    kind: "active",
+    from: t.testedOn,
+    to: next ? dayBefore(next.testedOn) : null,
+    nextLabel: next ? dayLabel(next.testedOn) : null,
+    first,
+  };
+  const span = next
+    ? `Trösklarna gällde ${dayLabel(t.testedOn)} – ${dayLabel(dayBefore(next.testedOn))}. Från ${dayLabel(next.testedOn)} gäller testet den dagen.`
+    : `Trösklarna gäller från ${dayLabel(t.testedOn)}.`;
+  return { status, text: first ? `${span} Det är det äldsta aktiva testet, så det gäller också pass före det.` : span };
+}
 
 /* Laktat (2026-11-29): löparens laktattester på en egen sida, utbrutna ur
  * Form. Stegtest överst — det är dem trösklarna kommer från — och under dem
@@ -25,7 +61,11 @@ export default async function LaktatPage({ searchParams }: { searchParams: Promi
   const athletes = viewableAthletes(scoped);
   const q = scoped.role === "coach" && !runnerMode ? `athlete=${userId}` : "";
 
-  const [tests, zoneSet] = await Promise.all([loadLactateTests(supabase, userId), loadLatestLabZoneSet(supabase, userId)]);
+  const [tests, zoneSet, { data: prof }] = await Promise.all([
+    loadLactateTests(supabase, userId),
+    loadLatestLabZoneSet(supabase, userId),
+    supabase.from("profiles").select("lt1_hr, lt2_hr").eq("id", userId).maybeSingle(),
+  ]);
   /* Ett stegtest som bara finns som zonuppsättning (Aktivitus 29/9 före
      migrationen) visas ändå, ritat som de andra. Det går inte att ta bort
      härifrån: det är zonerna Form räknar med. */
@@ -39,6 +79,19 @@ export default async function LaktatPage({ searchParams }: { searchParams: Promi
   );
   const pass = (tests ?? []).filter((t) => t.kind === "pass");
   const [latest, ...older] = steg;
+  const activeTests = steg.filter((t) => t.active && !t.id.startsWith("zone-")).sort((a, b) => a.testedOn.localeCompare(b.testedOn));
+  const current = activeTests[activeTests.length - 1] ?? null;
+  const info = (t: LactateTest) => (t.id.startsWith("zone-") ? null : activeInfo(t, activeTests));
+  const nowText =
+    prof?.lt1_hr != null || prof?.lt2_hr != null
+      ? `LT1 ${prof?.lt1_hr ?? "–"} och LT2 ${prof?.lt2_hr ?? "–"} slag/min${
+          current
+            ? current.lt1Hr === prof?.lt1_hr && current.lt2Hr === prof?.lt2_hr
+              ? `, från stegtestet ${dayLabel(current.testedOn)}.`
+              : `. Satta för hand under Inställningar; senaste aktiva test är ${dayLabel(current.testedOn)}.`
+            : ", satta för hand under Inställningar. Inget stegtest är aktivt."
+        }`
+      : "Inga trösklar än. Gör ett stegtest aktivt för att passen ska räknas mot dem.";
 
   return (
     <Page>
@@ -56,6 +109,15 @@ export default async function LaktatPage({ searchParams }: { searchParams: Promi
         </Link>
       </div>
 
+      <div className="flex flex-col gap-1 rounded-[10px] px-3 py-2.5 text-sm text-[var(--ink-2)]" style={{ backgroundColor: "var(--surface-insight)" }}>
+        <span className="font-semibold text-[var(--foreground)]">Trösklarna som gäller nu</span>
+        <span>{nowText}</span>
+        <span className="text-xs text-[var(--ink-3)]">
+          Välj aktivt test under Trösklar i varje stegtest. Ett aktivt test gäller från sitt datum och framåt; pass före
+          det räknas mot trösklarna som gällde då.
+        </span>
+      </div>
+
       {tests == null && legacy.length === 0 ? (
         <EmptyState title="Laktattesterna är inte på plats än">Databasen saknar tabellerna för testerna.</EmptyState>
       ) : (
@@ -63,13 +125,17 @@ export default async function LaktatPage({ searchParams }: { searchParams: Promi
           <section className="flex flex-col gap-2.5">
             <Eyebrow>{latest ? "Senaste stegtest" : "Stegtest"}</Eyebrow>
             {latest ? (
-              <LactateTestCard test={latest} zoneSet={zoneSet} canDelete={!latest.id.startsWith("zone-")} />
+              <LactateTestCard test={latest} zoneSet={zoneSet} canDelete={!latest.id.startsWith("zone-")} active={info(latest)} />
             ) : (
               <EmptyState title="Inget stegtest än">Ett stegtest ger trösklarna i puls och fart.</EmptyState>
             )}
             {older.map((t) => (
-              <CollapsibleSection key={t.id} title={`Stegtest ${t.testedOn}`} meta={testMeta(t)}>
-                <LactateTestCard test={t} zoneSet={zoneSet} canDelete={!t.id.startsWith("zone-")} />
+              <CollapsibleSection
+                key={t.id}
+                title={`Stegtest ${t.testedOn}${t.active ? " · aktivt" : ""}`}
+                meta={testMeta(t)}
+              >
+                <LactateTestCard test={t} zoneSet={zoneSet} canDelete={!t.id.startsWith("zone-")} active={info(t)} />
               </CollapsibleSection>
             ))}
           </section>
@@ -98,8 +164,14 @@ export default async function LaktatPage({ searchParams }: { searchParams: Promi
 
       <HowCalculated>
         <p>
-          Trösklarna räknas inte fram av appen. De är satta av den som tolkat testet: laboratoriet, eller tränaren för
-          gruppens egna tester. Olika sätt att läsa en laktatkurva ger olika trösklar för samma test.
+          Trösklarna sätts av den som tolkar testet. Appen föreslår dem ur kurvan: LT1 är sista steget där laktatet ligger
+          under det lägsta värdet under testet plus 1,0 mmol/l, LT2 farten där kurvan passerar 4 mmol/l. På Aktivitus test
+          29/9 gav det LT1 13,0 km/h, samma som laboratoriet, och LT2 14,5 km/h, där laboratoriet satte 15,0. Olika sätt
+          att läsa en laktatkurva ger olika trösklar för samma test, så förslaget ska justeras innan det sparas.
+        </p>
+        <p>
+          Ett aktivt test gäller från sitt datum tills nästa aktiva test. Pass före ett nytt test räknas fortfarande mot
+          trösklarna som gällde då. Det äldsta aktiva testet gäller också bakåt, eftersom det inte finns något före det.
         </p>
         <p>
           Mätaren står vid varje test. Ett värde från laboratoriet och ett från gruppens TaiDoc-mätare är inte helt samma

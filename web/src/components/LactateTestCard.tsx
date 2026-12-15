@@ -1,5 +1,7 @@
 import { LactateTestChart } from "@/components/LactateTestChart";
 import { DeleteLactateTest } from "@/components/DeleteLactateTest";
+import { ThresholdPanel, type ActiveStatus } from "@/components/ThresholdPanel";
+import { suggestThresholds } from "@/lib/lactate-thresholds";
 import { chartInput, KIND_LABELS, SURFACE_LABELS, type LactateTest } from "@/lib/lactate-tests";
 import type { LabZoneSet } from "@/lib/zone-sources";
 import { formatDateShort } from "@/lib/format";
@@ -32,10 +34,14 @@ export function LactateTestCard({
   test,
   zoneSet,
   canDelete,
+  active = null,
 }: {
   test: LactateTest;
   zoneSet: LabZoneSet | null;
   canDelete: boolean;
+  /** Stegtest som går att tolka här: om det är aktivt, och texten om när
+   * dess trösklar gäller. Utan den visas trösklarna bara. */
+  active?: { status: ActiveStatus; text: string } | null;
 }) {
   const chart = test.kind === "steg" ? chartInput(test, zoneSet) : null;
   const hasRpe = test.samples.some((s) => s.rpe != null);
@@ -52,7 +58,22 @@ export function LactateTestCard({
         {test.activity ? ` · ${test.activity.name ?? "passet"}` : ""}
       </p>
 
-      {thresholds.length > 0 && (
+      {active && test.kind === "steg" && (
+        <ThresholdPanel
+          testId={test.id}
+          testedOnLabel={`${formatDateShort(test.testedOn)} ${test.testedOn.slice(0, 4)}`}
+          saved={{ lt1Hr: test.lt1Hr, lt1SpeedKmh: test.lt1SpeedKmh, lt2Hr: test.lt2Hr, lt2SpeedKmh: test.lt2SpeedKmh }}
+          suggestion={suggestThresholds(
+            test.samples
+              .filter((s) => s.speedKmh != null)
+              .map((s) => ({ speedKmh: s.speedKmh!, heartRate: s.heartRate, lactateMmol: s.lactateMmol })),
+          )}
+          status={active.status}
+          statusText={active.text}
+        />
+      )}
+
+      {!active && thresholds.length > 0 && (
         <div className="grid grid-cols-2 gap-2.5">
           {thresholds.map((t) => (
             <div key={t.l} className="rounded-[14px] border border-[var(--line)] p-3.5">

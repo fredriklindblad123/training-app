@@ -64,8 +64,10 @@ export function GearSessionChart({
   peaks: GearSessionPeak[];
   /** "max": värdet är passets högsta puls, inte median (intervallpassen). */
   mode?: "median" | "max";
-  /** Referenslinjer, t.ex. LT1 och LT2. */
-  markers: { value: number; label: string }[];
+  /** Referenslinjer, t.ex. LT1 och LT2. Med from/to ritas linjen bara över
+   * de dagarna — trösklarna byts när ett nytt stegtest blir aktivt, och ett
+   * nytt test ska inte ritas bakåt (threshold-history.ts). */
+  markers: { value: number; label: string; from?: string; to?: string }[];
   /** Intervallväxelns median i växeldiagrammet, om den finns. */
   periodMedian: number | null;
   fromDate: string;
@@ -165,10 +167,10 @@ export function GearSessionChart({
         })}
 
         {markers.map((m) => (
-          <g key={m.label}>
+          <g key={`${m.label}-${m.from ?? ""}`}>
             <line
-              x1={PAD_LEFT}
-              x2={WIDTH - PAD_RIGHT}
+              x1={m.from ? Math.max(PAD_LEFT, xFor(m.from)) : PAD_LEFT}
+              x2={m.to ? Math.min(WIDTH - PAD_RIGHT, xFor(m.to)) : WIDTH - PAD_RIGHT}
               y1={yFor(m.value)}
               y2={yFor(m.value)}
               stroke="var(--ink-3)"
@@ -176,7 +178,7 @@ export function GearSessionChart({
               strokeDasharray="3 3"
             />
             <text
-              x={WIDTH - PAD_RIGHT - 2}
+              x={(m.to ? Math.min(WIDTH - PAD_RIGHT, xFor(m.to)) : WIDTH - PAD_RIGHT) - 2}
               y={yFor(m.value) - 3}
               textAnchor="end"
               className="fill-[var(--ink-3)]"

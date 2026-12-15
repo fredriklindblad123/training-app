@@ -87,6 +87,7 @@ import {
   weekRangeLabel,
 } from "@/lib/week-series";
 import { getViewMode } from "@/lib/view-mode";
+import { loadThresholdHistory, thresholdSegments, thresholdsOn } from "@/lib/threshold-history";
 
 const WEEK_OPTIONS = [12, 26, 52] as const;
 type WeekOption = (typeof WEEK_OPTIONS)[number];
@@ -281,13 +282,28 @@ export default async function TrendsPage({
 
   const profileRow = profileResult.error ? null : profileResult.data;
 
+  /* Trösklarna som gällde i periodens slut, inte dagens (2026-12-15, begärt:
+     ett nytt aktivt stegtest gäller inte bakåt). Byttes de under perioden
+     räknar de tröskelbaserade delarna — pulsvyn i växlarna och pulsen på
+     distanspassen — bara pass från bytet; graferna över tid ritar varje
+     periods trösklar för sig. Se lib/threshold-history.ts. */
+  const thresholdHistory = await loadThresholdHistory(supabase, scopedUserId);
+  const periodEndKey = activeBlock && activeBlock.end_date < todayKey ? activeBlock.end_date : todayKey;
+  const profileThresholds = { lt1Hr: profileRow?.lt1_hr ?? null, lt2Hr: profileRow?.lt2_hr ?? null };
+  const periodThresholds = thresholdsOn(thresholdHistory, profileThresholds, periodEndKey);
+  const thresholdsFrom = periodThresholds.from && periodThresholds.from > startDate ? periodThresholds.from : null;
+  const thresholdsFromNote = thresholdsFrom
+    ? `Räknar bara pass från ${formatDateShort(thresholdsFrom)}, då trösklarna från det aktiva stegtestet började gälla. Pass före det hade andra trösklar.`
+    : null;
+  const segments = thresholdSegments(thresholdHistory, profileThresholds, startDate, periodEndKey);
+
   const thresholdProfile: ThresholdProfile = profileRow
     ? {
         thresholdHrLow: profileRow.threshold_hr_low ?? null,
         thresholdHrHigh: profileRow.threshold_hr_high ?? null,
         maxHr: profileRow.max_hr ?? null,
-        lt1Hr: profileRow.lt1_hr ?? null,
-        lt2Hr: profileRow.lt2_hr ?? null,
+        lt1Hr: periodThresholds.lt1Hr,
+        lt2Hr: periodThresholds.lt2Hr,
       }
     : EMPTY_THRESHOLD_PROFILE;
 
@@ -516,7 +532,14 @@ export default async function TrendsPage({
     })),
   );
 
-  const gears = computeTrainingGears(
+  const paceBasis =
+    paceBasisFromGoal(
+      profileRow?.goal_event ?? null,
+      profileRow?.goal_seconds != null ? Number(profileRow.goal_seconds) : null,
+    ) ?? paceBasisFromRace(racePace);
+  const thresholdSessions = thresholdsFrom ? sessions.filter((s) => s.date >= thresholdsFrom) : sessions;
+  const thresholdReps = thresholdsFrom ? gearReps.filter((r) => (r.date ?? "") >= thresholdsFrom) : gearReps;
+  const gearsAll = computeTrainingGears(
     sessions,
     gearReps,
     thresholdProfile.lt1Hr,
@@ -525,11 +548,23 @@ export default async function TrendsPage({
     // Målet går före personbästa: träningsfarter ska utgå från vad löparen
     // siktar mot. Båda räknas om till 1500-ekvivalent först, så multiplarna
     // fungerar oavsett målgren.
-    paceBasisFromGoal(
-      profileRow?.goal_event ?? null,
-      profileRow?.goal_seconds != null ? Number(profileRow.goal_seconds) : null,
-    ) ?? paceBasisFromRace(racePace),
+    paceBasis,
   );
+  // Pulsvyn bara på pass med periodens trösklar; fartvyn på hela perioden.
+  const gearsHr = thresholdsFrom
+    ? computeTrainingGears(thresholdSessions, thresholdReps, thresholdProfile.lt1Hr, thresholdProfile.lt2Hr, thresholdProfile.maxHr, null)
+    : gearsAll;
+  const gears =
+    gearsAll || gearsHr
+      ? {
+          lt1: thresholdProfile.lt1Hr,
+          lt2: thresholdProfile.lt2Hr,
+          pace: gearsAll?.pace ?? null,
+          hr: gearsHr?.hr
+            ? { ...gearsHr.hr, source: thresholdsFromNote ? `${gearsHr.hr.source} ${thresholdsFromNote}` : gearsHr.hr.source }
+            : null,
+        }
+      : null;
   // Domarna i sektionsrubrikerna är pulsbaserade. Saknas pulsvyn faller de
   // tillbaka på fartvyns växlar, som har samma nycklar.
   /* Aggregatet för hopfällt läge: hur nära varandra tröskel och intervall
@@ -569,17 +604,25 @@ export default async function TrendsPage({
         : "saknar varvdata",
     }))
     .sort((a, b) => (a.date < b.date ? -1 : 1));
+  /* En linje per period med egna trösklar, så att ett nytt test inte ritas
+     bakåt över pass som gjordes före det. */
   const hrMarkers = (values: [number | null, string][]) =>
-    values
-      .filter((v): v is [number, string] => v[0] != null)
-      .map(([value, label]) => ({ value, label }));
+    values.flatMap(([, label]) =>
+      segments
+        .map((seg) => ({
+          value: label === "LT1" ? seg.lt1Hr : seg.lt2Hr,
+          label,
+          ...(segments.length > 1 ? { from: seg.from, to: seg.to } : {}),
+        }))
+        .filter((m): m is { value: number; label: string; from?: string; to?: string } => m.value != null),
+    );
 
   // --- Är lugnt verkligen lugnt? -----------------------------------------
   // Kringgår Garmins zonhinkar helt — bara passets snittpuls mot ett band ur
   // profilen. Se lib/easy-discipline.ts för varför zonandelarna inte duger
   // till just den frågan.
   const easyDiscipline = computeEasyDiscipline(
-    sessions,
+    thresholdSessions,
     easyBandFrom(thresholdProfile.lt1Hr, thresholdProfile.maxHr),
   );
 
@@ -750,7 +793,7 @@ export default async function TrendsPage({
           ) : undefined
         }
       >
-      {easyDiscipline && <EasyDiscipline data={easyDiscipline} />}
+      {easyDiscipline && <EasyDiscipline data={easyDiscipline} note={thresholdsFromNote} />}
 
       </CollapsibleSection>
 

@@ -22,6 +22,7 @@ import { isLactateTestPass } from "@/lib/lactate-test-pass";
 import type { RepGroupRow } from "@/components/RepGroupEditor";
 import { LapSections, type MergedSplitRow } from "@/components/LapSections";
 import { buildLapActivities } from "@/lib/day-laps";
+import { loadThresholdHistory, thresholdsOn } from "@/lib/threshold-history";
 import { TreadmillBadge, isTreadmillPass } from "@/components/TreadmillBadge";
 import type { ActivityCategory } from "@/lib/categories";
 import {
@@ -106,6 +107,7 @@ export async function DayContent({
     { data: plannedWorkouts },
     { data: dailyMetrics },
     { data: profile },
+    thresholdHistory,
   ] = await Promise.all([
       supabase
         .from("activities")
@@ -151,7 +153,15 @@ export async function DayContent({
         )
         .eq("id", scopedUserId)
         .maybeSingle(),
+      loadThresholdHistory(supabase, scopedUserId),
     ]);
+  /* Trösklarna som gällde den här dagen, inte dagens (2026-12-15): ett nytt
+     aktivt stegtest ska inte räkna om pass före det. Se threshold-history.ts. */
+  const dayThresholds = thresholdsOn(
+    thresholdHistory,
+    { lt1Hr: profile?.lt1_hr ?? null, lt2Hr: profile?.lt2_hr ?? null },
+    dateStr,
+  );
 
   // Formuläret nedan redigerar dagens första planerade pass; jämförelsen
   // ovanför visar alla.
@@ -255,8 +265,8 @@ export async function DayContent({
         distanceMeters: session.distanceMeters,
         durationSeconds: session.durationSeconds,
         reps,
-        lt1Hr: profile?.lt1_hr ?? null,
-        lt2Hr: profile?.lt2_hr ?? null,
+        lt1Hr: dayThresholds.lt1Hr,
+        lt2Hr: dayThresholds.lt2Hr,
         maxHr: profile?.max_hr ?? null,
         lt2Source: profile?.lt2_source ?? null,
         goalEvent: profile?.goal_event ?? null,
@@ -433,8 +443,8 @@ export async function DayContent({
                       },
                       repStats.get(sess.dominantActivity.id) ?? null,
                       {
-                        lt1: profile?.lt1_hr ?? null,
-                        lt2: profile?.lt2_hr ?? null,
+                        lt1: dayThresholds.lt1Hr,
+                        lt2: dayThresholds.lt2Hr,
                         measured: profile?.lt2_source !== "manuell",
                       },
                     )
