@@ -42,7 +42,7 @@ function stickLine(stepMin: number | null, steps: number): string | null {
   if (!stepMin || !Number.isFinite(stepMin) || stepMin <= 0) return null;
   const n = Math.max(1, steps);
   const times = Array.from({ length: Math.min(n, 3) }, (_, i) => clock((i + 1) * stepMin));
-  return `Stick i vila före start och sedan i slutet av varje steg: ${times.join(", ")}${n > 3 ? ` … ${clock(n * stepMin)}` : ""}. Stegen går i ett, utan paus.`;
+  return `Tid är när sticket tas: i vila före start och sedan i slutet av varje steg, ${times.join(", ")}${n > 3 ? ` … ${clock(n * stepMin)}` : ""}. Stegen går i ett, utan paus.`;
 }
 
 const emptyRow = (label = ""): Row => ({ label, speed: "", hr: "", mmol: "", rpe: "" });
@@ -134,9 +134,24 @@ export function LactateTestForm({
   /* Omräkningen till bandets visade fart får en egen kolumn (2026-12-15,
    * begärt), bara när ett mätt band är valt för löpband. min/km visas alltid. */
   const beltCol = surface === "lopband" && !!band?.calibration;
-  const cols = beltCol
-    ? "grid-cols-[minmax(0,1fr)_minmax(0,0.75fr)_2.4rem_2.5rem_minmax(0,0.8fr)_minmax(0,0.9fr)_minmax(0,0.85fr)]"
-    : "grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_2.4rem_minmax(0,0.8fr)_minmax(0,0.9fr)_minmax(0,0.8fr)]";
+  /* Stegtestet har en kolumn för när sticket tas (2026-12-15, begärt). För
+   * att den ska få plats på 390 px är stegets namn bara text där — "Steg 3"
+   * döps aldrig om — och fälten saknar platshållare; rubriken säger vad de är. */
+  const timeCol = kind === "steg";
+  const cols = timeCol
+    ? beltCol
+      ? "grid-cols-[2.1rem_2.3rem_minmax(0,1fr)_2.6rem_2.7rem_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1fr)]"
+      : "grid-cols-[2.1rem_2.3rem_minmax(0,1fr)_2.6rem_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1fr)]"
+    : beltCol
+      ? "grid-cols-[minmax(0,1fr)_minmax(0,0.75fr)_2.4rem_2.5rem_minmax(0,0.8fr)_minmax(0,0.9fr)_minmax(0,0.85fr)]"
+      : "grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_2.4rem_minmax(0,0.8fr)_minmax(0,0.9fr)_minmax(0,0.8fr)]";
+  /** Klocktiden för radens stick: vila före start, sedan i slutet av varje steg. */
+  const stepMinNum = num(stepMin);
+  const stickAt = (i: number): string => {
+    if (rows[i].label === "Vila") return "före";
+    const k = rows.slice(0, i + 1).filter((r) => r.label !== "Vila").length;
+    return stepMinNum && stepMinNum > 0 ? clock(k * stepMinNum) : "–";
+  };
 
   function switchKind(k: Kind) {
     setKind(k);
@@ -217,7 +232,8 @@ export function LactateTestForm({
       <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
         {stickText && <p className="pb-1 text-sm text-[var(--ink-2)]">{stickText}</p>}
-        <div className="grid grid-cols-4 gap-1.5 text-xs text-[var(--ink-3)]">
+        <div className="grid grid-cols-[2.4rem_repeat(4,minmax(0,1fr))] gap-1.5 text-xs text-[var(--ink-3)]">
+          <span>Tid</span>
           <span>Fart</span>
           <span>Puls</span>
           <span>Laktat</span>
@@ -236,7 +252,8 @@ export function LactateTestForm({
                 <span className="font-semibold text-[var(--foreground)]">{rest ? "Vila före start" : r.label}</span>
                 {r.target && <span className="text-[var(--ink-2)]"> · {r.target}</span>}
               </span>
-              <div className="grid grid-cols-4 items-start gap-1.5">
+              <div className="grid grid-cols-[2.4rem_repeat(4,minmax(0,1fr))] items-start gap-1.5">
+                <span className="tabular pt-1.5 text-sm text-[var(--ink-2)]" aria-label={`Stick, ${r.label}`}>{stickAt(i)}</span>
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <input
                     value={rest ? "" : r.speed}
@@ -508,8 +525,9 @@ export function LactateTestForm({
       <div className="flex flex-col gap-2">
         <span className="text-sm">{kind === "steg" ? "Stegen" : "Sticken"}</span>
         {stickText && <p className="text-sm text-[var(--ink-2)]">{stickText}</p>}
-        <div className={`grid ${cols} gap-1.5 text-xs text-[var(--ink-3)]`}>
+        <div className={`grid ${cols} ${timeCol ? "gap-1" : "gap-1.5"} text-xs text-[var(--ink-3)]`}>
           <span>{kind === "steg" ? "Steg" : "När"}</span>
+          {timeCol && <span>Tid</span>}
           <span>Fart</span>
           <span>min/km</span>
           {beltCol && <span title={`Vad ${band?.name} ska ställas på`}>Bandet</span>}
@@ -520,14 +538,23 @@ export function LactateTestForm({
         {rows.map((r, i) => {
           const v = r.speed.trim() ? parseBeltSpeed(r.speed) : null;
           return (
-          <div key={i} className={`grid ${cols} items-center gap-1.5`}>
-            <input
-              value={r.label}
-              onChange={(e) => setRow(i, { label: e.target.value })}
-              placeholder={kind === "pass" ? "Efter rep 2" : ""}
-              aria-label="Steg eller när"
-              className={`${fieldClass} min-w-0`}
-            />
+          <div key={i} className={`grid ${cols} items-center ${timeCol ? "gap-1" : "gap-1.5"}`}>
+            {timeCol ? (
+              <span className="tabular text-sm text-[var(--foreground)]">{r.label.replace(/^Steg\s*/, "")}</span>
+            ) : (
+              <input
+                value={r.label}
+                onChange={(e) => setRow(i, { label: e.target.value })}
+                placeholder="Efter rep 2"
+                aria-label="Steg eller när"
+                className={`${fieldClass} min-w-0`}
+              />
+            )}
+            {timeCol && (
+              <span className="tabular text-sm text-[var(--ink-2)]" aria-label={`Stick, ${r.label}`}>
+                {stickAt(i)}
+              </span>
+            )}
             <input
               value={r.speed}
               onChange={(e) => setRow(i, { speed: e.target.value })}
@@ -545,9 +572,9 @@ export function LactateTestForm({
                 {v && band?.calibration ? kmhTxt(setKmhFor(band.calibration, v.kmh)) : "–"}
               </span>
             )}
-            <input value={r.hr} onChange={(e) => setRow(i, { hr: e.target.value })} inputMode="numeric" placeholder="puls" aria-label="Puls" className={`${fieldClass} min-w-0`} />
-            <input value={r.mmol} onChange={(e) => setRow(i, { mmol: e.target.value })} inputMode="decimal" placeholder="mmol" aria-label="Laktat, mmol/l" className={`${fieldClass} min-w-0`} />
-            <input value={r.rpe} onChange={(e) => setRow(i, { rpe: e.target.value })} inputMode="numeric" placeholder="6–20" aria-label="Borg 6–20" className={`${fieldClass} min-w-0`} />
+            <input value={r.hr} onChange={(e) => setRow(i, { hr: e.target.value })} inputMode="numeric" placeholder={timeCol ? "" : "puls"} aria-label="Puls" className={`${fieldClass} min-w-0`} />
+            <input value={r.mmol} onChange={(e) => setRow(i, { mmol: e.target.value })} inputMode="decimal" placeholder={timeCol ? "" : "mmol"} aria-label="Laktat, mmol/l" className={`${fieldClass} min-w-0`} />
+            <input value={r.rpe} onChange={(e) => setRow(i, { rpe: e.target.value })} inputMode="numeric" placeholder={timeCol ? "" : "6–20"} aria-label="Borg 6–20" className={`${fieldClass} min-w-0`} />
           </div>
           );
         })}
