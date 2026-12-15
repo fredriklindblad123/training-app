@@ -6,7 +6,7 @@ import { formatDateShort, formatMinutes, formatNumber } from "@/lib/format";
 import { PageHeader } from "@/components/ui/Page";
 import { Eyebrow, HowCalculated } from "@/components/ui/Explain";
 import { blockVsPlan, type PlanRow } from "@/lib/block-vs-plan";
-import { loadLatestLabZoneSet } from "@/lib/zone-sources";
+import { loadBandSource } from "@/lib/zone-sources";
 import { createClient } from "@/lib/supabase/server";
 import { getScopedProfile, resolveScopedUserId } from "@/lib/auth-scope";
 import { BASELINE_WINDOW_DAYS, computeDailyStatus } from "@/lib/daily-status";
@@ -504,7 +504,7 @@ export default async function DashboardPage({
         })()
       : null;
 
-  const labZoneSet = await loadLatestLabZoneSet(supabase, scopedUserId);
+  const labZoneSet = await loadBandSource(supabase, scopedUserId);
   const todayHref = `/calendar/${now.getFullYear()}/${now.getMonth() + 1}/${now.getDate()}${athleteQuery}`;
 
   return (

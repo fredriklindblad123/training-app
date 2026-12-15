@@ -64,7 +64,7 @@ export default async function LaktatPage({ searchParams }: { searchParams: Promi
   const [tests, zoneSet, { data: prof }, zoneSets] = await Promise.all([
     loadLactateTests(supabase, userId),
     loadLatestLabZoneSet(supabase, userId),
-    supabase.from("profiles").select("lt1_hr, lt2_hr, max_hr").eq("id", userId).maybeSingle(),
+    supabase.from("profiles").select("lt1_hr, lt2_hr").eq("id", userId).maybeSingle(),
     loadLabZoneSets(supabase, userId),
   ]);
   const ownZones = (t: LactateTest) => zoneSets.find((z) => z.id === t.zoneSetId) ?? null;
@@ -127,7 +127,7 @@ export default async function LaktatPage({ searchParams }: { searchParams: Promi
           <section className="flex flex-col gap-2.5">
             <Eyebrow>{latest ? "Senaste stegtest" : "Stegtest"}</Eyebrow>
             {latest ? (
-              <LactateTestCard test={latest} zoneSet={zoneSet} canDelete={!latest.id.startsWith("zone-")} active={info(latest)} ownZones={ownZones(latest)} profileMaxHr={prof?.max_hr ?? null} />
+              <LactateTestCard test={latest} zoneSet={zoneSet} canDelete={!latest.id.startsWith("zone-")} active={info(latest)} ownZones={ownZones(latest)} />
             ) : (
               <EmptyState title="Inget stegtest än">Ett stegtest ger trösklarna i puls och fart.</EmptyState>
             )}
@@ -137,7 +137,7 @@ export default async function LaktatPage({ searchParams }: { searchParams: Promi
                 title={`Stegtest ${t.testedOn}${t.active ? " · aktivt" : ""}`}
                 meta={testMeta(t)}
               >
-                <LactateTestCard test={t} zoneSet={zoneSet} canDelete={!t.id.startsWith("zone-")} active={info(t)} ownZones={ownZones(t)} profileMaxHr={prof?.max_hr ?? null} />
+                <LactateTestCard test={t} zoneSet={zoneSet} canDelete={!t.id.startsWith("zone-")} active={info(t)} ownZones={ownZones(t)} />
               </CollapsibleSection>
             ))}
           </section>

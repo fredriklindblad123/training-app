@@ -79,9 +79,9 @@ import { fieldClass, primaryButtonClass } from "@/components/ui/controls";
 import { getViewMode } from "@/lib/view-mode";
 import {
   bandShares,
-  loadLatestLabZoneSet,
+  loadBandSource,
   sumZoneSources,
-  type LabZoneSet,
+  type BandSource,
 } from "@/lib/zone-sources";
 import { ComparisonTableRow, zoneBandRows, type ComparisonRow } from "@/components/ZoneSources";
 
@@ -736,7 +736,7 @@ function categoryBreakdownLabel(pct: Partial<Record<ActivityCategory, number>>):
 function blockComparisonRows(
   a: BlockAggregate,
   b: BlockAggregate,
-  labSet: LabZoneSet | null,
+  labSet: BandSource | null,
 ): ComparisonRow[] {
   return [
     { label: "Datumintervall", a: `${a.block.start_date} – ${a.block.end_date}`, b: `${b.block.start_date} – ${b.block.end_date}` },
@@ -1360,7 +1360,7 @@ export default async function ArsplanPage({
   // vilket (om något) som är aktivt just nu.
   const compareBlockA = compareAParam ? (blockList.find((b) => b.id === compareAParam) ?? null) : null;
   const compareBlockB = compareBParam ? (blockList.find((b) => b.id === compareBParam) ?? null) : null;
-  const labZoneSet = await loadLatestLabZoneSet(supabase, scopedUserId);
+  const labZoneSet = await loadBandSource(supabase, scopedUserId);
   const [compareAggregateA, compareAggregateB] =
     compareBlockA && compareBlockB && compareBlockA.id !== compareBlockB.id
       ? await Promise.all([

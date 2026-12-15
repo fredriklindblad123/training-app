@@ -26,7 +26,7 @@ import { PALETTE_CATEGORIES, categoryColorVar } from "@/lib/categories";
 import { formatHoursMinutes } from "@/lib/format";
 import { BASELINE_WINDOW_DAYS, type DailyStatusInput } from "@/lib/daily-status";
 import { computeRaceBuildup, BUILDUP_WINDOW_DAYS, type RaceBuildup } from "@/lib/race-buildup";
-import { loadLatestLabZoneSet, type LabZoneSet } from "@/lib/zone-sources";
+import { loadBandSource, type BandSource } from "@/lib/zone-sources";
 import { ComparisonTableRow, zoneBandRows, type ComparisonRow } from "@/components/ZoneSources";
 import {
   type RaceProgressionPoint,
@@ -181,7 +181,7 @@ async function loadRaceAggregate(
 function raceComparisonRows(
   a: RaceAggregate,
   b: RaceAggregate,
-  labSet: LabZoneSet | null,
+  labSet: BandSource | null,
 ): ComparisonRow[] {
   const weeklyLoadLabel = (w: RaceBuildup["weeklyLoad"]) =>
     w.map((v) => Math.round(v)).join(" → ");
@@ -549,7 +549,7 @@ export default async function TavlingsresultatPage({
     : null;
   // Fristående frågor per valt lopp — aldrig en fråga per tävling i listan,
   // det hade blivit dyrt så fort säsongen har ett tiotal lopp.
-  const labZoneSet = await loadLatestLabZoneSet(supabase, scopedUserId);
+  const labZoneSet = await loadBandSource(supabase, scopedUserId);
   const [raceAggregateA, raceAggregateB] =
     compareRaceA && compareRaceB && compareRaceA.id !== compareRaceB.id
       ? await Promise.all([

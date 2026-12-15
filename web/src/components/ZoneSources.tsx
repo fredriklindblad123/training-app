@@ -1,5 +1,12 @@
-import { BAND_LABELS, ZONE_LABELS, type BandKey } from "@/lib/intensity";
-import { labSourceName, labZoneRanges, type LabZoneSet } from "@/lib/zone-sources";
+import { BAND_LABELS, type BandKey } from "@/lib/intensity";
+import {
+  LT_BAND_INDEXES,
+  LT_BAND_LABELS,
+  LT_BAND_BY_KEY,
+  bandSourceName,
+  ltBandRanges,
+  type BandSource,
+} from "@/lib/zone-sources";
 
 /* Märkningen av zonsiffror som räknats mot uppmätta zoner, samma överallt
  * (lib/zone-sources.ts). Taggen talar om vilket test siffran bygger på.
@@ -15,11 +22,11 @@ export function LabZoneTag({
   labSet,
   short = false,
 }: {
-  labSet: LabZoneSet;
-  /** Bara "Laktattest", för smala rubriker. Hela texten i title. */
+  labSet: BandSource;
+  /** Bara "LT1/LT2", för smala rubriker. Hela texten i title. */
   short?: boolean;
 }) {
-  const full = labSourceName(labSet);
+  const full = bandSourceName(labSet);
   return (
     <span
       title={short ? full : undefined}
@@ -30,22 +37,22 @@ export function LabZoneTag({
       }}
     >
       <span aria-hidden>✓</span>
-      {short ? full.split(" ")[0] : full}
+      {short ? "LT1/LT2" : full}
     </span>
   );
 }
 
-/** Zonernas pulsgränser, en rad per zon. */
-export function ZoneBoundsLegend({ labSet }: { labSet: LabZoneSet }) {
-  const lab = labZoneRanges(labSet);
+/** Bandens pulsgränser, en rad per band. */
+export function ZoneBoundsLegend({ labSet }: { labSet: BandSource }) {
+  const lab = ltBandRanges(labSet);
   return (
     <table className="text-xs tabular">
       <caption className="pb-1 text-left text-[var(--ink-3)]">Puls, slag/min</caption>
       <tbody>
-        {ZONE_LABELS.map((z, i) => (
-          <tr key={z} className="border-t border-[var(--line)]">
+        {LT_BAND_INDEXES.map((i) => (
+          <tr key={i} className="border-t border-[var(--line)]">
             <th scope="row" className="py-1 pr-3 text-left font-medium whitespace-nowrap text-[var(--ink-3)]">
-              {z}
+              {LT_BAND_LABELS[i]}
             </th>
             <td className="py-1 whitespace-nowrap text-[var(--foreground)]">{lab[i]}</td>
           </tr>
@@ -64,7 +71,7 @@ export function ComparisonTableRow({
   labSet,
 }: {
   row: ComparisonRow;
-  labSet: LabZoneSet | null;
+  labSet: BandSource | null;
 }) {
   return (
     <tr>
@@ -87,11 +94,17 @@ export function ComparisonTableRow({
 export function zoneBandRows(
   a: { bandPct: Record<BandKey, number>; labBandPct: Record<BandKey, number> | null },
   b: { bandPct: Record<BandKey, number>; labBandPct: Record<BandKey, number> | null },
-  labSet: LabZoneSet | null,
+  labSet: BandSource | null,
 ): ComparisonRow[] {
-  const label = `${BAND_LABELS.easy} / ${BAND_LABELS.threshold}`;
   const fmt = (p: Record<BandKey, number> | null) =>
     p ? `${Math.round(p.easy * 100)}% / ${Math.round(p.threshold * 100)}%` : "ingen pulskurva";
-  if (!labSet) return [{ label, a: fmt(a.bandPct), b: fmt(b.bandPct) }];
-  return [{ label, a: fmt(a.labBandPct), b: fmt(b.labBandPct), lab: true }];
+  if (!labSet) return [{ label: `${BAND_LABELS.easy} / ${BAND_LABELS.threshold}`, a: fmt(a.bandPct), b: fmt(b.bandPct) }];
+  return [
+    {
+      label: `${LT_BAND_BY_KEY.easy} / ${LT_BAND_BY_KEY.threshold}`,
+      a: fmt(a.labBandPct),
+      b: fmt(b.labBandPct),
+      lab: true,
+    },
+  ];
 }

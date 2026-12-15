@@ -16,6 +16,7 @@
 // pulskurvan ger samma sekunder per zon som Garmin (inom 1–2 %, fem pass).
 
 import type { createClient } from "@/lib/supabase/server";
+import { loadThresholdHistory } from "@/lib/threshold-history";
 import type { TrainingSession } from "@/lib/sessions";
 import {
   addZoneSeconds,
@@ -45,8 +46,9 @@ export type LabZoneSet = {
   lt2Hr: number | null;
   lt1SpeedKmh: number | null;
   lt2SpeedKmh: number | null;
-  /** Räknad av appen ur ett stegtests trösklar (zones-from-thresholds.ts),
-   * inte inskriven ur en laboratorierapport. */
+  /** Räknad av appen, inte inskriven ur en laboratorierapport. Används inte
+   * längre (tid i zon går i tre band ur LT1/LT2 sedan 2026-12-15); ingen
+   * sådan uppsättning skapades innan bytet. */
   derived: boolean;
   /** Finns en äldre uppsättning? Bara satt av loadLatestLabZoneSet. Då har
    * pass före validFrom räknats mot den, inte mot den här. */
@@ -255,4 +257,69 @@ export function dominantZone(zones: ZoneSeconds | null): { index: number; share:
   let index = 0;
   for (let i = 1; i < 5; i++) if (zones[i] > zones[index]) index = i;
   return { index, share: zones[index] / total };
+}
+
+/* ------------------------------------------------------------------------ *
+ * Tre band ur LT1 och LT2 (2026-12-15, begärt)
+ *
+ * Tid i zon visas inte längre i fem zoner. Varje pass har sekunder under
+ * LT1, mellan LT1 och LT2 och på eller över LT2 (activities.lt_band_*,
+ * compute_lt_bands i migrationen 20261215160000), räknat mot trösklarna
+ * som gällde på passets dag — samma gränser som Form räknar med.
+ *
+ * I TrainingSession.labZoneSeconds ligger banden på plats 0, 2 och 4
+ * (plats 1 och 3 är noll). Då räknar allt som redan slår ihop zoner till
+ * tre band rätt utan ändring: bandsFromZones (1–2 / 3 / 4–5), andelen
+ * "zon 4+5" och mittenzonen (plats 2). Vyerna visar bara plats 0, 2 och 4,
+ * med etiketterna nedan.
+ * ------------------------------------------------------------------------ */
+
+export const LT_BAND_INDEXES = [0, 2, 4] as const;
+export const LT_BAND_LABELS: Record<number, string> = { 0: "Under LT1", 2: "LT1–LT2", 4: "Över LT2" };
+export const LT_BAND_BY_KEY: Record<BandKey, string> = {
+  easy: "Under LT1",
+  middle: "LT1–LT2",
+  threshold: "Över LT2",
+};
+
+/** Trösklarna banden räknas mot just nu, och varifrån de kommer. */
+export type BandSource = {
+  lt1Hr: number;
+  lt2Hr: number;
+  /** Dagen trösklarna började gälla (senaste aktiva stegtest), eller null. */
+  from: string | null;
+  /** "stegtest 29 sep 2026" eller "trösklarna i profilen". */
+  origin: string;
+  /** Har tidigare pass räknats mot andra trösklar? */
+  hasEarlier: boolean;
+};
+
+export async function loadBandSource(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+): Promise<BandSource | null> {
+  const [{ data: prof }, history] = await Promise.all([
+    supabase.from("profiles").select("lt1_hr, lt2_hr").eq("id", userId).maybeSingle(),
+    loadThresholdHistory(supabase, userId),
+  ]);
+  if (prof?.lt1_hr == null || prof?.lt2_hr == null) return null;
+  const last = history[history.length - 1] ?? null;
+  const fromTest = last != null && last.lt1Hr === prof.lt1_hr && last.lt2Hr === prof.lt2_hr;
+  return {
+    lt1Hr: prof.lt1_hr,
+    lt2Hr: prof.lt2_hr,
+    from: last?.from ?? null,
+    origin: fromTest ? `stegtest ${formatZoneSetDate(last.from)}` : "trösklarna i profilen",
+    hasEarlier: history.length > 1,
+  };
+}
+
+/** "LT1 183 och LT2 197, stegtest 29 sep 2026" */
+export function bandSourceName(b: BandSource): string {
+  return `LT1 ${b.lt1Hr} och LT2 ${b.lt2Hr}, ${b.origin}`;
+}
+
+/** Pulsintervallen för de tre banden. */
+export function ltBandRanges(b: BandSource): Record<number, string> {
+  return { 0: `under ${b.lt1Hr}`, 2: `${b.lt1Hr}–${b.lt2Hr - 1}`, 4: `${b.lt2Hr} och över` };
 }

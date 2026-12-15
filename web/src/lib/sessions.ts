@@ -40,15 +40,13 @@ export type SessionActivity = {
   hr_zone_3_seconds: number | null;
   hr_zone_4_seconds: number | null;
   hr_zone_5_seconds: number | null;
-  /** Tid i de UPPMÄTTA zonerna (hr_zone_sets), räknad ur pulskurvan av
-   * compute_lab_zones i databasen. Null = ingen kurva eller ingen uppmätt
-   * zonuppsättning — "vet inte", inte "ingen tid". Se lib/zone-sources.ts. */
-  lab_zone_1_seconds: number | null;
-  lab_zone_2_seconds: number | null;
-  lab_zone_3_seconds: number | null;
-  lab_zone_4_seconds: number | null;
-  lab_zone_5_seconds: number | null;
-  lab_zone_set_id: string | null;
+  /** Tid under LT1, mellan LT1 och LT2, och på eller över LT2, ur
+   * pulskurvan mot trösklarna som gällde på passets dag (compute_lt_bands,
+   * migrationen 20261215160000). Null = ingen kurva eller inga trösklar —
+   * "vet inte", inte "ingen tid". Se lib/zone-sources.ts. */
+  lt_band_low_seconds: number | null;
+  lt_band_mid_seconds: number | null;
+  lt_band_high_seconds: number | null;
   /** Alices egen "Känsla"/"Upplevd ansträngning"-skattning i Garmin Connect-
    * appen, se migration 20260812100000_garmin_feel_rpe.sql. Ersätter den
    * borttagna dagliga incheckningen som källa till subjektiv känsla. */
@@ -86,8 +84,7 @@ export const SESSION_ACTIVITY_COLUMNS =
   "id, user_id, name, activity_type, start_time, duration_seconds, distance_meters, " +
   "avg_hr, max_hr, training_load, category, category_source, " +
   "hr_zone_1_seconds, hr_zone_2_seconds, hr_zone_3_seconds, hr_zone_4_seconds, hr_zone_5_seconds, " +
-  "lab_zone_1_seconds, lab_zone_2_seconds, lab_zone_3_seconds, lab_zone_4_seconds, " +
-  "lab_zone_5_seconds, lab_zone_set_id, " +
+  "lt_band_low_seconds, lt_band_mid_seconds, lt_band_high_seconds, " +
   "garmin_feel, garmin_rpe, vo2max, elevation_gain, avg_gap_seconds_per_km, description:raw_data->>description";
 
 /** Ett träningspass: aggregatet av de fragment som hör ihop. */
@@ -117,11 +114,11 @@ export type TrainingSession = {
   hrZone4Seconds: number;
   hrZone5Seconds: number;
   hrZoneTotalSeconds: number;
-  /** Tid i de uppmätta zonerna, summerad som ovan. Null när något fragment
-   * med puls saknar uppmätt zontid — ett halvt pass vore en halv siffra. */
+  /** Tid i de tre banden ur LT1 och LT2, på plats 0 (under LT1), 2 (LT1–
+   * LT2) och 4 (över LT2); plats 1 och 3 är noll, så att zonfunktionerna
+   * (bandsFromZones m.fl.) räknar rätt. Se lib/zone-sources.ts. Null när
+   * något fragment med puls saknar band — ett halvt pass vore en halv siffra. */
   labZoneSeconds: [number, number, number, number, number] | null;
-  /** Zonuppsättningen labZoneSeconds räknades mot (hr_zone_sets.id). */
-  labZoneSetId: string | null;
   /** Tidsviktad snittpuls. Ett rakt medelvärde över fragmenten skulle ge en
    * 10-minuters nerjogg samma vikt som ett 40-minuters huvudpass. */
   avgHr: number | null;
@@ -284,18 +281,12 @@ function buildSession(fragments: SessionActivity[]): TrainingSession {
   const hrZone4Seconds = zone("hr_zone_4_seconds");
   const hrZone5Seconds = zone("hr_zone_5_seconds");
 
-  // Uppmätta zoner: bara när varje fragment med puls har dem.
+  // Banden ur LT1/LT2: bara när varje fragment med puls har dem.
   const withHr = fragments.filter((f) => num(f.avg_hr) > 0);
   const labComplete =
-    withHr.length > 0 && withHr.every((f) => f.lab_zone_1_seconds != null);
+    withHr.length > 0 && withHr.every((f) => f.lt_band_low_seconds != null);
   const labZoneSeconds: [number, number, number, number, number] | null = labComplete
-    ? [
-        zone("lab_zone_1_seconds"),
-        zone("lab_zone_2_seconds"),
-        zone("lab_zone_3_seconds"),
-        zone("lab_zone_4_seconds"),
-        zone("lab_zone_5_seconds"),
-      ]
+    ? [zone("lt_band_low_seconds"), 0, zone("lt_band_mid_seconds"), 0, zone("lt_band_high_seconds")]
     : null;
 
   // Tidsviktad snittpuls: bara fragment som har både puls och varaktighet
@@ -339,9 +330,6 @@ function buildSession(fragments: SessionActivity[]): TrainingSession {
     hrZoneTotalSeconds:
       hrZone1Seconds + hrZone2Seconds + hrZone3Seconds + hrZone4Seconds + hrZone5Seconds,
     labZoneSeconds,
-    labZoneSetId: labComplete
-      ? (withHr.find((f) => f.lab_zone_set_id != null)?.lab_zone_set_id ?? null)
-      : null,
     avgHr: hrWeight > 0 ? Math.round(hrSum / hrWeight) : null,
     maxHr: maxHrValues.length > 0 ? Math.max(...maxHrValues) : null,
     category,

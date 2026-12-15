@@ -150,7 +150,6 @@ begin
 end;
 $$;
 
-drop trigger if exists lactate_tests_recompute_bands on lactate_tests;
 create trigger lactate_tests_recompute_bands
   after insert or update or delete on lactate_tests
   for each row execute function lactate_tests_recompute_bands();
@@ -164,7 +163,6 @@ begin
 end;
 $$;
 
-drop trigger if exists profiles_recompute_bands on profiles;
 create trigger profiles_recompute_bands
   after update of lt1_hr, lt2_hr on profiles
   for each row

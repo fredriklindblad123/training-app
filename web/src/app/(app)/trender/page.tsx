@@ -12,8 +12,8 @@ import { InsightCard } from "@/components/InsightCard";
 import { IntensityChart, type IntensityWeek } from "@/components/charts/IntensityChart";
 import { correctedLapDistance, namedRepDistances } from "@/lib/workout-name";
 import {
-  labSourceName,
-  loadLatestLabZoneSet,
+  bandSourceName,
+  loadBandSource,
   sumZoneSources,
 } from "@/lib/zone-sources";
 import { computeEfficiencyPoints } from "@/lib/efficiency";
@@ -427,9 +427,9 @@ export default async function TrendsPage({
 
   const sessionsWithZoneData = sessions.filter((s) => s.hrZoneTotalSeconds > 0).length;
 
-  // Samma veckor mot uppmätta zoner (lib/zone-sources.ts). Har löparen en
-  // uppmätt zonuppsättning ersätter de klockans zoner helt.
-  const labZoneSet = await loadLatestLabZoneSet(supabase, scopedUserId);
+  // Samma veckor i tre band ur LT1/LT2 (lib/zone-sources.ts). Har löparen
+  // trösklar ersätter banden klockans zoner helt.
+  const labZoneSet = await loadBandSource(supabase, scopedUserId);
   const zoneSourceTotals = sumZoneSources(sessions);
   const labIntensityWeeks: IntensityWeek[] | null =
     labZoneSet && zoneSourceTotals.lab
@@ -458,7 +458,7 @@ export default async function TrendsPage({
     buildInsights({
       efWeekly,
       thresholdShareWeekly,
-      thresholdShareSource: labIntensityWeeks && labZoneSet ? labSourceName(labZoneSet) : null,
+      thresholdShareSource: labIntensityWeeks && labZoneSet ? bandSourceName(labZoneSet) : null,
     }),
     "block",
   );
@@ -964,7 +964,7 @@ export default async function TrendsPage({
           <details className="rounded-lg border border-[var(--line)] bg-[var(--surface)]">
             <summary className="cursor-pointer p-4 text-sm text-[var(--ink-2)]">
               {labIntensityWeeks && labZoneSet
-                ? `Samma fråga ur pulszonerna från ${labSourceName(labZoneSet).toLowerCase()}`
+                ? `Samma fråga i tre band ur ${bandSourceName(labZoneSet)}`
                 : "Samma fråga ur Garmins pulszoner"}
             </summary>
             <div className="flex flex-col gap-3 border-t border-[var(--line)] p-4">
@@ -1158,8 +1158,8 @@ export default async function TrendsPage({
         <span className="flex flex-col">
           <span className="display text-xs font-semibold tracking-[0.06em] text-[var(--ink-3)] uppercase">Laktat</span>
           <span className="text-sm text-[var(--foreground)]">
-            {labZoneSet && labZoneSet.lt1Hr != null && labZoneSet.lt2Hr != null
-              ? `Trösklar vid puls ${labZoneSet.lt1Hr} och ${labZoneSet.lt2Hr}, testat ${formatDateShort(labZoneSet.validFrom)}.`
+            {labZoneSet
+              ? `Trösklar vid puls ${labZoneSet.lt1Hr} och ${labZoneSet.lt2Hr}${labZoneSet.from ? `, testat ${formatDateShort(labZoneSet.from)}` : ""}.`
               : "Stegtester och laktat under pass."}
           </span>
         </span>

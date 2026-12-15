@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getScopedProfile, resolveScopedUserId } from "@/lib/auth-scope";
 import { setKmhFor } from "@/lib/treadmill";
-import { zoneOrderError, zonesFromThresholds, type ZoneBounds } from "@/lib/zones-from-thresholds";
 
 export type SampleInput = {
   label: string | null;
@@ -121,25 +120,6 @@ export async function saveLactateTest(input: LactateTestInput): Promise<{ ok: tr
   }
 
   if (input.kind === "steg" && input.useAsThresholds) {
-    // Zonerna ur trösklarna, samma förslag som panelen på Laktat visar.
-    if (input.lt1Hr != null && input.lt2Hr != null) {
-      const { data: prof } = await supabase.from("profiles").select("max_hr").eq("id", userId).maybeSingle();
-      const top = Math.max(0, prof?.max_hr ?? 0, ...samples.map((s) => s.heartRate ?? 0));
-      const zones = zonesFromThresholds(input.lt1Hr, input.lt2Hr, top > 0 ? top : null);
-      if (zones) {
-        await upsertTestZoneSet(supabase, {
-          testId: test.id,
-          userId,
-          testedOn: input.testedOn,
-          zoneSetId: null,
-          zones,
-          lt1Hr: input.lt1Hr,
-          lt2Hr: input.lt2Hr,
-          lt1SpeedKmh: input.lt1SpeedKmh,
-          lt2SpeedKmh: input.lt2SpeedKmh,
-        });
-      }
-    }
     await syncProfileThresholds(supabase, userId, null);
   }
 
@@ -207,11 +187,10 @@ export async function deleteLactateTest(formData: FormData) {
   if (!id) return;
   const { data: t } = await supabase
     .from("lactate_tests")
-    .select("user_id, active, lt1_hr, lt2_hr, zone_set_id")
+    .select("user_id, active, lt1_hr, lt2_hr")
     .eq("id", id)
     .maybeSingle();
   await supabase.from("lactate_tests").delete().eq("id", id);
-  if (t?.zone_set_id) await dropDerivedZoneSet(supabase, t.zone_set_id);
   if (t?.active) await syncProfileThresholds(supabase, t.user_id, { lt1Hr: t.lt1_hr, lt2Hr: t.lt2_hr });
   revalidateThresholdViews();
 }
@@ -226,13 +205,11 @@ export async function saveTestThresholds(input: {
   lt2Hr: number | null;
   lt2SpeedKmh: number | null;
   active: boolean;
-  /** Pulszonerna som ska gälla från testdatumet när testet är aktivt. */
-  zones: ZoneBounds | null;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   const supabase = await createClient();
   const { data: t } = await supabase
     .from("lactate_tests")
-    .select("user_id, kind, active, lt1_hr, lt2_hr, tested_on, zone_set_id")
+    .select("user_id, kind, active, lt1_hr, lt2_hr")
     .eq("id", input.testId)
     .maybeSingle();
   if (!t) return { ok: false, error: "Hittar inte testet." };
@@ -245,10 +222,6 @@ export async function saveTestThresholds(input: {
   if (input.active && input.lt1Hr == null && input.lt2Hr == null) {
     return { ok: false, error: "Ett aktivt test behöver minst en tröskel i puls." };
   }
-  if (input.active && input.zones) {
-    const zErr = zoneOrderError(input.zones);
-    if (zErr) return { ok: false, error: zErr };
-  }
   const { error } = await supabase
     .from("lactate_tests")
     .update({
@@ -260,25 +233,6 @@ export async function saveTestThresholds(input: {
     })
     .eq("id", input.testId);
   if (error) return { ok: false, error: "Kunde inte spara trösklarna." };
-
-  // Pulszonerna följer testet: aktivt med zoner → en uppsättning från
-  // testdatumet; annars bort med appens egen (laboratoriets står kvar).
-  if (input.active && input.zones) {
-    const zErr = await upsertTestZoneSet(supabase, {
-      testId: input.testId,
-      userId: t.user_id,
-      testedOn: t.tested_on,
-      zoneSetId: t.zone_set_id,
-      zones: input.zones,
-      lt1Hr: input.lt1Hr,
-      lt2Hr: input.lt2Hr,
-      lt1SpeedKmh: input.lt1SpeedKmh,
-      lt2SpeedKmh: input.lt2SpeedKmh,
-    });
-    if (zErr) return { ok: false, error: zErr };
-  } else if (t.zone_set_id) {
-    await dropDerivedZoneSet(supabase, t.zone_set_id);
-  }
 
   if (input.active || t.active) {
     await syncProfileThresholds(supabase, t.user_id, t.active && !input.active ? { lt1Hr: t.lt1_hr, lt2Hr: t.lt2_hr } : null);
@@ -383,76 +337,4 @@ export async function saveLapLactate(input: {
   revalidatePath("/laktat");
   revalidatePath("/dashboard");
   return { ok: true };
-}
-
-/* Testets zonuppsättning (hr_zone_sets), giltig från testdatumet. Finns
- * redan en kopplad uppsättning uppdateras den — också laboratoriets, om
- * tolkaren ändrat dess gränser. Annars skapas en härledd (derived). Ändringen
- * räknar om zontiden på alla pass (triggern hr_zone_sets_recompute), och
- * compute_lab_zones låter varje pass räknas mot uppsättningen som gällde då. */
-async function upsertTestZoneSet(
-  supabase: Supa,
-  a: {
-    testId: string;
-    userId: string;
-    testedOn: string;
-    zoneSetId: string | null;
-    zones: ZoneBounds;
-    lt1Hr: number | null;
-    lt2Hr: number | null;
-    lt1SpeedKmh: number | null;
-    lt2SpeedKmh: number | null;
-  },
-): Promise<string | null> {
-  const values = {
-    z2_low: a.zones.z2Low,
-    z3_low: a.zones.z3Low,
-    z4_low: a.zones.z4Low,
-    z5_low: a.zones.z5Low,
-    max_hr: a.zones.maxHr,
-    lt1_hr: a.lt1Hr,
-    lt2_hr: a.lt2Hr,
-    lt1_speed_kmh: a.lt1SpeedKmh,
-    lt2_speed_kmh: a.lt2SpeedKmh,
-  };
-  if (a.zoneSetId) {
-    const { error } = await supabase.from("hr_zone_sets").update(values).eq("id", a.zoneSetId);
-    return error ? "Kunde inte spara zonerna." : null;
-  }
-  // En uppsättning per löpare och dag (unique). Finns en redan samma dag,
-  // utan test, tar testet över den i stället för att krocka.
-  const { data: same } = await supabase
-    .from("hr_zone_sets")
-    .select("id")
-    .eq("user_id", a.userId)
-    .eq("valid_from", a.testedOn)
-    .maybeSingle();
-  let id = same?.id as string | undefined;
-  if (id) {
-    const { error } = await supabase.from("hr_zone_sets").update(values).eq("id", id);
-    if (error) return "Kunde inte spara zonerna.";
-  } else {
-    const { data: ins, error } = await supabase
-      .from("hr_zone_sets")
-      .insert({
-        ...values,
-        user_id: a.userId,
-        valid_from: a.testedOn,
-        source: "test_lactate",
-        label: "Laktattest, zoner räknade ur trösklarna",
-        derived: true,
-      })
-      .select("id")
-      .single();
-    if (error || !ins) return "Kunde inte spara zonerna.";
-    id = ins.id as string;
-  }
-  await supabase.from("lactate_tests").update({ zone_set_id: id }).eq("id", a.testId);
-  return null;
-}
-
-/** Tar bort en zonuppsättning som appen räknat fram. Laboratoriets
- * inskrivna zoner (derived = false) rörs aldrig. */
-async function dropDerivedZoneSet(supabase: Supa, zoneSetId: string) {
-  await supabase.from("hr_zone_sets").delete().eq("id", zoneSetId).eq("derived", true);
 }

@@ -138,7 +138,7 @@ export function buildInsights(input: InsightInput): Insight[] {
         phase: "block",
         headline: `Andelen tid på eller över tröskel har stigit ${up} veckor i rad.`,
         detail: input.thresholdShareSource
-          ? `Senaste veckan ${Math.round(last * 100)} %. Räknat på zonerna från ${input.thresholdShareSource}.`
+          ? `Senaste veckan ${Math.round(last * 100)} %. Räknat som tid på eller över LT2, med ${input.thresholdShareSource}.`
           : `Senaste veckan ${Math.round(last * 100)} %. Räknat på klockans zoner — siffran blir jämförbar mot din egen fysiologi först när ett tröskeltest är gjort.`,
         href: "/trender",
         tone: "att-bevaka",

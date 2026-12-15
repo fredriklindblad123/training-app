@@ -19,7 +19,15 @@ import {
   type ThresholdProfile,
   type ZoneSeconds,
 } from "@/lib/intensity";
-import { formatZoneSetDate, labSourceName, type LabZoneSet } from "@/lib/zone-sources";
+import {
+  LT_BAND_BY_KEY,
+  LT_BAND_INDEXES,
+  LT_BAND_LABELS,
+  bandSourceName,
+  formatZoneSetDate,
+  ltBandRanges,
+  type BandSource,
+} from "@/lib/zone-sources";
 import { ZoneBoundsLegend } from "@/components/ZoneSources";
 
 /* ------------------------------------------------------------------------ *
@@ -114,10 +122,10 @@ export function IntensityChart({
 }: {
   /** Klockans zontid per vecka. */
   weeks: IntensityWeek[];
-  /** Samma veckor räknade mot uppmätta zoner (lib/zone-sources.ts). När de
-   * finns ersätter de klockans helt. Null utan uppmätt zonuppsättning. */
+  /** Samma veckor i tre band ur LT1 och LT2 (plats 0, 2 och 4, se
+   * lib/zone-sources.ts). När de finns ersätter de klockans zoner helt. */
   labWeeks?: IntensityWeek[] | null;
-  labSet?: LabZoneSet | null;
+  labSet?: BandSource | null;
   /** "12 av 14 pass" när labbsiffran inte täcker alla pass. */
   labCoverage?: string | null;
   profile: ThresholdProfile;
@@ -134,6 +142,13 @@ export function IntensityChart({
   // Uppmätta zoner ersätter klockans när de finns.
   const hasLab = labSet != null && labWeeks != null;
   const weeks = hasLab ? (labWeeks as IntensityWeek[]) : garminWeeks;
+  /* Med LT-band visas bara plats 0, 2 och 4 (under LT1, LT1–LT2, över LT2);
+     annars klockans fem zoner. */
+  const idx: readonly number[] = hasLab ? LT_BAND_INDEXES : ZONE_INDEXES;
+  const ranges = hasLab && labSet ? ltBandRanges(labSet) : null;
+  const zLabel = (z: number) => (hasLab ? LT_BAND_LABELS[z] : ZONE_LABELS[z]);
+  const zDesc = (z: number) => (ranges ? `${ranges[z]} slag/min` : ZONE_DESCRIPTIONS[z]);
+  const bLabel = (b: BandKey) => (hasLab ? LT_BAND_BY_KEY[b] : BAND_LABELS[b]);
 
   const totals = useMemo(() => weeks.map((w) => zoneTotal(w.zoneSeconds)), [weeks]);
   const periodZones = useMemo(() => sumWeeks(weeks), [weeks]);
@@ -178,12 +193,13 @@ export function IntensityChart({
         <div className="flex flex-col gap-3 rounded border border-[var(--line)] p-3 text-sm">
           <div className="flex flex-col gap-1">
             <div className="font-medium text-[var(--foreground)]">
-              Zongränser: {labSourceName(labSet)}
+              Gränser: {bandSourceName(labSet)}
             </div>
             <p className="text-[var(--ink-2)]">
-              {labSet.hasEarlier
-                ? `Pulsen sekund för sekund är räknad mot zonerna som gällde på passets dag. Gränserna nedan gäller från ${formatZoneSetDate(labSet.validFrom)}; pass före det räknas mot det tidigare testets zoner.`
-                : "Pulsen sekund för sekund är räknad mot zonerna från testet, även för pass före testet."}
+              Pulsen sekund för sekund, i tre band ur aerob och anaerob tröskel: samma gränser som Form räknar med.
+              {labSet.hasEarlier && labSet.from
+                ? ` Varje pass räknas mot trösklarna som gällde på passets dag. Gränserna nedan gäller från ${formatZoneSetDate(labSet.from)}; pass före det räknas mot det tidigare testets.`
+                : ""}
               {labCoverage && ` Bygger på ${labCoverage}; pass utan pulskurva räknas inte med.`}
             </p>
           </div>
@@ -273,7 +289,7 @@ export function IntensityChart({
               if (total <= 0) return null;
               const x = xCenter(i) - barWidth / 2;
               let cumulative = 0;
-              const segments = ZONE_INDEXES.map((z) => ({
+              const segments = idx.map((z) => ({
                 zone: z,
                 share: (week.zoneSeconds[z] / total) * 100,
               })).filter((s) => s.share > 0);
@@ -300,7 +316,7 @@ export function IntensityChart({
                           transition: "opacity 120ms",
                         }}
                       >
-                        <title>{`${week.fullLabel} — ${ZONE_LABELS[segment.zone]}: ${segment.share.toFixed(0)} % (${formatHoursMinutesShort(week.zoneSeconds[segment.zone])})`}</title>
+                        <title>{`${week.fullLabel} — ${zLabel(segment.zone)}: ${segment.share.toFixed(0)} % (${formatHoursMinutesShort(week.zoneSeconds[segment.zone])})`}</title>
                       </path>
                     );
                   })}
@@ -353,14 +369,14 @@ export function IntensityChart({
           </svg>
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--ink-2)]">
-            {ZONE_INDEXES.map((z) => (
+            {idx.map((z) => (
               <span key={z} className="inline-flex items-center gap-1.5">
                 <span
                   className="h-2.5 w-2.5 shrink-0 rounded-sm"
                   style={{ backgroundColor: zoneColorVar(z) }}
                 />
-                {ZONE_LABELS[z]}
-                <span className="text-[var(--ink-3)]">· {ZONE_DESCRIPTIONS[z]}</span>
+                {zLabel(z)}
+                <span className="text-[var(--ink-3)]">· {zDesc(z)}</span>
               </span>
             ))}
           </div>
@@ -374,14 +390,14 @@ export function IntensityChart({
                     {formatHoursMinutesShort(hoveredTotal)} med pulsdata
                   </div>
                   <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
-                    {ZONE_INDEXES.map((z) => (
+                    {idx.map((z) => (
                       <div key={z} className="flex flex-wrap items-baseline gap-x-2">
                         <dt className="inline-flex items-center gap-1.5 text-[var(--ink-3)]">
                           <span
                             className="h-2 w-2 shrink-0 rounded-sm"
                             style={{ backgroundColor: zoneColorVar(z) }}
                           />
-                          {ZONE_LABELS[z]}
+                          {zLabel(z)}
                         </dt>
                         <dd className="font-medium tabular-nums text-[var(--foreground)]">
                           {formatPercent(percent(hoveredWeek.zoneSeconds[z], hoveredTotal))}
@@ -405,7 +421,7 @@ export function IntensityChart({
           {/* ------------------- mittenzonen ------------------------------ */}
           <div className="rounded-lg border border-[var(--line)] bg-[var(--surface)] p-4">
             <div className="text-sm text-[var(--ink-3)]">
-              Mittenzonen (zon 3) — varken lugnt eller tröskel
+              {hasLab ? "Mellan LT1 och LT2" : "Mittenzonen (zon 3) — varken lugnt eller tröskel"}
             </div>
             <div className="mt-1 flex flex-wrap items-baseline gap-x-3">
               <span className="text-3xl font-semibold text-[var(--foreground)]">
@@ -472,7 +488,7 @@ export function IntensityChart({
                           backgroundColor: BAND_COLOR_VARS[band],
                         }}
                         className="first:rounded-l-sm last:rounded-r-sm"
-                        title={`${BAND_LABELS[band]}: ${row.values[i].toFixed(1)} %`}
+                        title={`${bLabel(band)}: ${row.values[i].toFixed(1)} %`}
                       />
                     ))}
                   </div>
@@ -512,7 +528,7 @@ export function IntensityChart({
                               className="h-2.5 w-2.5 shrink-0 rounded-sm"
                               style={{ backgroundColor: BAND_COLOR_VARS[band] }}
                             />
-                            {BAND_LABELS[band]}
+                            {bLabel(band)}
                           </span>
                         </th>
                         <td className="py-1 pr-4 tabular-nums">{actual.toFixed(1)} %</td>
@@ -532,9 +548,10 @@ export function IntensityChart({
 
             <p className="text-xs text-[var(--ink-3)]">
               {model.source} Modellen är en referenspunkt, inte ett facit — appen påstår inte att
-              någon av dem är rätt för dig. Översättningen från fem zoner till litteraturens tre
-              band (zon 1–2 / zon 3 / zon 4–5) är dessutom en approximation som ärver samma
-              osäkerhet som zongränserna.
+              någon av dem är rätt för dig.{" "}
+              {hasLab
+                ? "Banden går vid LT1 och LT2. Modellernas tröskelpass springs ofta strax under LT2, och de hamnar här i LT1–LT2."
+                : "Översättningen från fem zoner till litteraturens tre band (zon 1–2 / zon 3 / zon 4–5) är dessutom en approximation som ärver samma osäkerhet som zongränserna."}
             </p>
           </div>
 
@@ -554,9 +571,9 @@ export function IntensityChart({
                     <th scope="col" className="py-1 pr-4 font-normal">
                       Vecka
                     </th>
-                    {ZONE_INDEXES.map((z) => (
+                    {idx.map((z) => (
                       <th key={z} scope="col" className="py-1 pr-4 font-normal">
-                        {ZONE_LABELS[z]}
+                        {zLabel(z)}
                       </th>
                     ))}
                     <th scope="col" className="py-1 font-normal">
@@ -570,7 +587,7 @@ export function IntensityChart({
                       <th scope="row" className="py-1 pr-4 font-normal">
                         {week.fullLabel}
                       </th>
-                      {ZONE_INDEXES.map((z) => (
+                      {idx.map((z) => (
                         <td key={z} className="py-1 pr-4 tabular-nums">
                           {formatPercent(percent(week.zoneSeconds[z], totals[i]))}
                         </td>

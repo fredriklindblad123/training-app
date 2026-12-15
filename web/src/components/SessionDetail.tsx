@@ -1,5 +1,5 @@
 import { formatDuration, formatHoursMinutes, formatKm, formatPace } from "@/lib/format";
-import { dominantZone, type LabZoneSet } from "@/lib/zone-sources";
+import { LT_BAND_LABELS, dominantZone, type BandSource } from "@/lib/zone-sources";
 import { LabZoneTag } from "@/components/ZoneSources";
 import { ZONE_DESCRIPTIONS, ZONE_LABELS, zoneColorVar } from "@/lib/intensity";
 
@@ -213,11 +213,11 @@ export function SessionDetail({
     avgHr: number | null;
     /** Sekunder i zon 1–5, från klockan. */
     zoneSeconds: [number, number, number, number, number];
-    /** Sekunder i uppmätta zoner, null utan pulskurva. */
+    /** Sekunder i banden ur LT1/LT2 (plats 0, 2, 4), null utan pulskurva. */
     labZoneSeconds?: [number, number, number, number, number] | null;
   } | null;
-  /** Uppmätt zonuppsättning; null → klockans zon visas som förut. */
-  labSet?: LabZoneSet | null;
+  /** Trösklar för banden; null → klockans zon visas som förut. */
+  labSet?: BandSource | null;
   /** Passets kategori. AVGÖR vilken vy som visas — se nedan. */
   category: string;
 }) {
@@ -277,10 +277,11 @@ export function SessionDetail({
                 className="inline-block h-3 w-3 shrink-0 rounded-sm"
                 style={{ backgroundColor: zoneColorVar(zone.index) }}
               />
-              {ZONE_LABELS[zone.index]}
+              {labSet ? LT_BAND_LABELS[zone.index] : ZONE_LABELS[zone.index]}
             </span>
             <span className="text-xs text-[var(--ink-3)]">
-              {ZONE_DESCRIPTIONS[zone.index]} · {Math.round(zone.share * 100)}% av tiden
+              {labSet ? "" : `${ZONE_DESCRIPTIONS[zone.index]} · `}
+              {Math.round(zone.share * 100)}% av tiden
             </span>
             {labSet && (
               <span className="mt-1">

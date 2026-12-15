@@ -7,7 +7,7 @@ import { pairPlanDone } from "@/lib/pair-plan";
 import { planGap, type GapThresholds, type RepStats } from "@/lib/plan-gap";
 import { PlanGapCompact } from "@/components/PlanGapTable";
 import { SessionComments } from "@/components/ui/SessionComments";
-import type { LabZoneSet } from "@/lib/zone-sources";
+import type { BandSource } from "@/lib/zone-sources";
 import { CATEGORY_LABELS, categoryColorVar, isActivityCategory } from "@/lib/categories";
 import { WORKOUT_LABELS, workoutTypeColorVar, type WorkoutType } from "@/lib/planning";
 import { describePlannedWorkout, type RepGroupLike } from "@/lib/workout-summary";
@@ -118,8 +118,8 @@ export function TodaySession({
   thresholds?: GapThresholds | null;
   planned: TodayPlanned[];
   done: TodayDone[];
-  /** Uppmätt zonuppsättning, se lib/zone-sources.ts. */
-  labSet?: LabZoneSet | null;
+  /** Trösklarna för banden ur LT1/LT2, se lib/zone-sources.ts. */
+  labSet?: BandSource | null;
   /** Dagens datum i kalendern. */
   href: string;
 }) {
