@@ -2,7 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getScopedProfile, resolveScopedUserId, viewableAthletes } from "@/lib/auth-scope";
 import { getViewMode } from "@/lib/view-mode";
-import { loadLactateTestSteps, loadLatestLabZoneSet } from "@/lib/zone-sources";
+import { loadLabZoneSets, loadLactateTestSteps, loadLatestLabZoneSet } from "@/lib/zone-sources";
 import { legacyStepTest, loadLactateTests, type LactateTest } from "@/lib/lactate-tests";
 import { Page, PageHeader } from "@/components/ui/Page";
 import { EmptyState, Eyebrow, HowCalculated } from "@/components/ui/Explain";
@@ -61,11 +61,13 @@ export default async function LaktatPage({ searchParams }: { searchParams: Promi
   const athletes = viewableAthletes(scoped);
   const q = scoped.role === "coach" && !runnerMode ? `athlete=${userId}` : "";
 
-  const [tests, zoneSet, { data: prof }] = await Promise.all([
+  const [tests, zoneSet, { data: prof }, zoneSets] = await Promise.all([
     loadLactateTests(supabase, userId),
     loadLatestLabZoneSet(supabase, userId),
-    supabase.from("profiles").select("lt1_hr, lt2_hr").eq("id", userId).maybeSingle(),
+    supabase.from("profiles").select("lt1_hr, lt2_hr, max_hr").eq("id", userId).maybeSingle(),
+    loadLabZoneSets(supabase, userId),
   ]);
+  const ownZones = (t: LactateTest) => zoneSets.find((z) => z.id === t.zoneSetId) ?? null;
   /* Ett stegtest som bara finns som zonuppsättning (Aktivitus 29/9 före
      migrationen) visas ändå, ritat som de andra. Det går inte att ta bort
      härifrån: det är zonerna Form räknar med. */
@@ -125,7 +127,7 @@ export default async function LaktatPage({ searchParams }: { searchParams: Promi
           <section className="flex flex-col gap-2.5">
             <Eyebrow>{latest ? "Senaste stegtest" : "Stegtest"}</Eyebrow>
             {latest ? (
-              <LactateTestCard test={latest} zoneSet={zoneSet} canDelete={!latest.id.startsWith("zone-")} active={info(latest)} />
+              <LactateTestCard test={latest} zoneSet={zoneSet} canDelete={!latest.id.startsWith("zone-")} active={info(latest)} ownZones={ownZones(latest)} profileMaxHr={prof?.max_hr ?? null} />
             ) : (
               <EmptyState title="Inget stegtest än">Ett stegtest ger trösklarna i puls och fart.</EmptyState>
             )}
@@ -135,7 +137,7 @@ export default async function LaktatPage({ searchParams }: { searchParams: Promi
                 title={`Stegtest ${t.testedOn}${t.active ? " · aktivt" : ""}`}
                 meta={testMeta(t)}
               >
-                <LactateTestCard test={t} zoneSet={zoneSet} canDelete={!t.id.startsWith("zone-")} active={info(t)} />
+                <LactateTestCard test={t} zoneSet={zoneSet} canDelete={!t.id.startsWith("zone-")} active={info(t)} ownZones={ownZones(t)} profileMaxHr={prof?.max_hr ?? null} />
               </CollapsibleSection>
             ))}
           </section>

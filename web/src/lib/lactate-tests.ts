@@ -247,6 +247,7 @@ export function chartInput(
       lt2Hr: test.lt2Hr,
       lt1SpeedKmh: test.lt1SpeedKmh,
       lt2SpeedKmh: test.lt2SpeedKmh,
+      derived: false,
     },
   };
 }

@@ -6,6 +6,13 @@ import { buttonClass, fieldClass, primaryButtonClass } from "@/components/ui/con
 import { saveTestThresholds } from "@/app/(app)/laktat/actions";
 import { SUGGESTION_METHOD, type ThresholdSuggestion } from "@/lib/lactate-thresholds";
 import { parseBeltSpeed } from "@/lib/treadmill";
+import {
+  Z2_BELOW_LT1,
+  Z4_BELOW_LT2,
+  Z5_ABOVE_LT2,
+  zonesFromThresholds,
+  type ZoneBounds,
+} from "@/lib/zones-from-thresholds";
 
 /* Ett stegtests trösklar och om testet är aktivt (2026-12-15, begärt).
  *
@@ -33,6 +40,9 @@ export function ThresholdPanel({
   suggestion,
   status,
   statusText,
+  savedZones,
+  zonesDerived,
+  defaultMaxHr,
 }: {
   testId: string;
   testedOnLabel: string;
@@ -40,6 +50,12 @@ export function ThresholdPanel({
   suggestion: ThresholdSuggestion;
   status: ActiveStatus;
   statusText: string;
+  /** Testets sparade zonuppsättning, om den finns. */
+  savedZones: ZoneBounds | null;
+  /** true: appen räknade fram zonerna; false: inskrivna ur en laboratorierapport. */
+  zonesDerived: boolean | null;
+  /** Maxpuls att föreslå: profilens eller testets högsta, det högre. */
+  defaultMaxHr: number | null;
 }) {
   const router = useRouter();
   const hasSaved = saved.lt1Hr != null || saved.lt2Hr != null;
@@ -59,6 +75,32 @@ export function ThresholdPanel({
     lt2Hr: txt(initial.lt2Hr),
     lt2Speed: initial.lt2SpeedKmh != null ? kmh1(initial.lt2SpeedKmh) : "",
   });
+  /* Zonerna följer trösklarna i fälten tills någon ändrar en zongräns för
+     hand; sparade zoner visas som de är. */
+  const zTxt = (z: ZoneBounds | null) => ({
+    z2: z ? String(z.z2Low) : "",
+    z3: z ? String(z.z3Low) : "",
+    z4: z ? String(z.z4Low) : "",
+    z5: z ? String(z.z5Low) : "",
+    max: z?.maxHr != null ? String(z.maxHr) : defaultMaxHr != null ? String(defaultMaxHr) : "",
+  });
+  const [zEdited, setZEdited] = useState(savedZones != null);
+  const [zSaved, setZSaved] = useState(zTxt(savedZones));
+  const intOrNull = (x: string) => (x.trim() && Number.isInteger(Number(x.trim())) ? Number(x.trim()) : null);
+  const liveZones = (() => {
+    const l1 = intOrNull(v.lt1Hr);
+    const l2 = intOrNull(v.lt2Hr);
+    return l1 != null && l2 != null ? zonesFromThresholds(l1, l2, intOrNull(zSaved.max) ?? defaultMaxHr) : null;
+  })();
+  const z = zEdited ? zSaved : { ...zTxt(liveZones), max: zSaved.max };
+  const setZ = (key: keyof typeof zSaved, val: string) => {
+    setZSaved({ ...z, [key]: val });
+    if (key !== "max") setZEdited(true);
+  };
+  const zoneNums: ZoneBounds | null =
+    [z.z2, z.z3, z.z4, z.z5].every((x) => intOrNull(x) != null)
+      ? { z2Low: intOrNull(z.z2)!, z3Low: intOrNull(z.z3)!, z4Low: intOrNull(z.z4)!, z5Low: intOrNull(z.z5)!, maxHr: intOrNull(z.max) }
+      : null;
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const active = status.kind === "active";
@@ -70,6 +112,7 @@ export function ThresholdPanel({
       lt2Hr: txt(suggestion.lt2?.heartRate ?? null),
       lt2Speed: suggestion.lt2 ? kmh1(suggestion.lt2.speedKmh) : "",
     });
+    setZEdited(false);
   }
 
   function save(makeActive: boolean) {
@@ -85,7 +128,7 @@ export function ThresholdPanel({
       return setError("Ett värde går inte att läsa. Puls som heltal, fart som 13,0 eller 4:37.");
     }
     start(async () => {
-      const res = await saveTestThresholds({ testId, ...vals, active: makeActive });
+      const res = await saveTestThresholds({ testId, ...vals, active: makeActive, zones: zoneNums });
       if (!res.ok) return setError(res.error);
       router.refresh();
     });
@@ -164,6 +207,51 @@ export function ThresholdPanel({
           {SUGGESTION_METHOD} Ett förslag, inte en tolkning: andra sätt att läsa kurvan ger andra trösklar. Justera innan
           du sparar.
         </span>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <span className="text-sm">Pulszoner</span>
+          {zEdited && liveZones && (
+            <button type="button" className="text-xs text-[var(--ink-2)] underline" onClick={() => setZEdited(false)}>
+              Räkna om ur trösklarna
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-5 gap-1.5">
+          {(
+            [
+              ["z2", "Z2 från"],
+              ["z3", "Z3 från"],
+              ["z4", "Z4 från"],
+              ["z5", "Z5 från"],
+              ["max", "Max"],
+            ] as const
+          ).map(([k, l]) => (
+            <label key={k} className="flex min-w-0 flex-col gap-1 text-xs text-[var(--ink-3)]">
+              {l}
+              <input
+                value={z[k]}
+                onChange={(e) => setZ(k, e.target.value)}
+                inputMode="numeric"
+                className={`${fieldClass} w-full min-w-0`}
+              />
+            </label>
+          ))}
+        </div>
+        {zoneNums && (
+          <p className="tabular text-sm text-[var(--ink-2)]">
+            Z1 under {zoneNums.z2Low} · Z2 {zoneNums.z2Low}–{zoneNums.z3Low} · Z3 {zoneNums.z3Low}–{zoneNums.z4Low} · Z4{" "}
+            {zoneNums.z4Low}–{zoneNums.z5Low} · Z5 {zoneNums.z5Low}
+            {zoneNums.maxHr != null ? `–${zoneNums.maxHr}` : "+"}
+          </p>
+        )}
+        <p className="text-xs text-[var(--ink-3)]">
+          {zonesDerived === false
+            ? "Zonerna är inskrivna ur laboratoriets rapport. "
+            : `Förslaget följer Aktivitus modell: Z3 börjar vid LT1, Z4 är bandet runt LT2 och Z5 börjar ovanför det. Två gränser är lånade från Aktivitus test 29/9 och inte uppmätta: Z2 börjar ${Z2_BELOW_LT1} slag under LT1, och bandet runt LT2 går från ${Z4_BELOW_LT2} slag under till ${Z5_ABOVE_LT2} över. Justera dem om du vet bättre. `}
+          Som aktivt test gäller zonerna från {testedOnLabel}; pass före det behåller zonerna som gällde då.
+        </p>
       </div>
 
       {error && <p className="text-sm text-[var(--foreground)]">{error}</p>}

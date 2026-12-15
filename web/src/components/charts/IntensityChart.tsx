@@ -19,7 +19,7 @@ import {
   type ThresholdProfile,
   type ZoneSeconds,
 } from "@/lib/intensity";
-import { labSourceName, type LabZoneSet } from "@/lib/zone-sources";
+import { formatZoneSetDate, labSourceName, type LabZoneSet } from "@/lib/zone-sources";
 import { ZoneBoundsLegend } from "@/components/ZoneSources";
 
 /* ------------------------------------------------------------------------ *
@@ -181,8 +181,9 @@ export function IntensityChart({
               Zongränser: {labSourceName(labSet)}
             </div>
             <p className="text-[var(--ink-2)]">
-              Pulsen sekund för sekund är räknad mot zonerna från testet, även för pass före
-              testet.
+              {labSet.hasEarlier
+                ? `Pulsen sekund för sekund är räknad mot zonerna som gällde på passets dag. Gränserna nedan gäller från ${formatZoneSetDate(labSet.validFrom)}; pass före det räknas mot det tidigare testets zoner.`
+                : "Pulsen sekund för sekund är räknad mot zonerna från testet, även för pass före testet."}
               {labCoverage && ` Bygger på ${labCoverage}; pass utan pulskurva räknas inte med.`}
             </p>
           </div>

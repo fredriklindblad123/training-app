@@ -191,8 +191,8 @@ export function LactateTestForm({
     <span>
       Gör till aktivt test
       <span className="block text-xs text-[var(--ink-3)]">
-        Trösklarna gäller från testdatumet och framåt: plan mot utfall och Form räknar mot dem. Pass före testet räknas
-        mot trösklarna som gällde då.
+        Trösklarna gäller från testdatumet och framåt: plan mot utfall och Form räknar mot dem, och pulszonerna räknas
+        om ur dem. Pass före testet räknas mot trösklarna och zonerna som gällde då. Zonerna går att justera på Laktat.
       </span>
     </span>
   );

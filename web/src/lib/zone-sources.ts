@@ -45,10 +45,16 @@ export type LabZoneSet = {
   lt2Hr: number | null;
   lt1SpeedKmh: number | null;
   lt2SpeedKmh: number | null;
+  /** Räknad av appen ur ett stegtests trösklar (zones-from-thresholds.ts),
+   * inte inskriven ur en laboratorierapport. */
+  derived: boolean;
+  /** Finns en äldre uppsättning? Bara satt av loadLatestLabZoneSet. Då har
+   * pass före validFrom räknats mot den, inte mot den här. */
+  hasEarlier?: boolean;
 };
 
 export const LAB_ZONE_SET_COLUMNS =
-  "id, label, valid_from, source, z2_low, z3_low, z4_low, z5_low, max_hr, lt1_hr, lt2_hr, lt1_speed_kmh, lt2_speed_kmh";
+  "id, label, valid_from, source, z2_low, z3_low, z4_low, z5_low, max_hr, lt1_hr, lt2_hr, lt1_speed_kmh, lt2_speed_kmh, derived";
 
 type LabZoneSetRow = {
   id: string;
@@ -64,6 +70,7 @@ type LabZoneSetRow = {
   lt2_hr: number | null;
   lt1_speed_kmh: number | string | null;
   lt2_speed_kmh: number | string | null;
+  derived?: boolean;
 };
 
 /** numeric kommer som sträng från PostgREST. */
@@ -86,7 +93,21 @@ export function toLabZoneSet(row: LabZoneSetRow): LabZoneSet {
     lt2Hr: row.lt2_hr,
     lt1SpeedKmh: num(row.lt1_speed_kmh),
     lt2SpeedKmh: num(row.lt2_speed_kmh),
+    derived: row.derived ?? false,
   };
+}
+
+/** Alla löparens zonuppsättningar, äldst först. */
+export async function loadLabZoneSets(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+): Promise<LabZoneSet[]> {
+  const { data } = await supabase
+    .from("hr_zone_sets")
+    .select(LAB_ZONE_SET_COLUMNS)
+    .eq("user_id", userId)
+    .order("valid_from");
+  return ((data ?? []) as LabZoneSetRow[]).map(toLabZoneSet);
 }
 
 /** Den senaste uppmätta uppsättningen, eller null. Null betyder att sidan
@@ -100,9 +121,9 @@ export async function loadLatestLabZoneSet(
     .select(LAB_ZONE_SET_COLUMNS)
     .eq("user_id", userId)
     .order("valid_from", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  return data ? toLabZoneSet(data as LabZoneSetRow) : null;
+    .limit(2);
+  const rows = (data ?? []) as LabZoneSetRow[];
+  return rows.length ? { ...toLabZoneSet(rows[0]), hasEarlier: rows.length > 1 } : null;
 }
 
 /** Ett stick i ett stegtest (lactate_test_steps). Vilovärdet före första

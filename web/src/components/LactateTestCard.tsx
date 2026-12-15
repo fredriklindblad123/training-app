@@ -35,6 +35,8 @@ export function LactateTestCard({
   zoneSet,
   canDelete,
   active = null,
+  profileMaxHr = null,
+  ownZones = null,
 }: {
   test: LactateTest;
   zoneSet: LabZoneSet | null;
@@ -42,8 +44,12 @@ export function LactateTestCard({
   /** Stegtest som går att tolka här: om det är aktivt, och texten om när
    * dess trösklar gäller. Utan den visas trösklarna bara. */
   active?: { status: ActiveStatus; text: string } | null;
+  /** Löparens maxpuls i profilen, för zonförslaget. */
+  profileMaxHr?: number | null;
+  /** Testets egen zonuppsättning (lactate_tests.zone_set_id), om den finns. */
+  ownZones?: LabZoneSet | null;
 }) {
-  const chart = test.kind === "steg" ? chartInput(test, zoneSet) : null;
+  const chart = test.kind === "steg" ? chartInput(test, ownZones ?? zoneSet) : null;
   const hasRpe = test.samples.some((s) => s.rpe != null);
   const hasBelt = test.samples.some((s) => s.beltSpeedKmh != null);
   const thresholds = [
@@ -70,6 +76,16 @@ export function LactateTestCard({
           )}
           status={active.status}
           statusText={active.text}
+          savedZones={
+            ownZones
+              ? { z2Low: ownZones.z2Low, z3Low: ownZones.z3Low, z4Low: ownZones.z4Low, z5Low: ownZones.z5Low, maxHr: ownZones.maxHr }
+              : null
+          }
+          zonesDerived={ownZones ? ownZones.derived : null}
+          defaultMaxHr={(() => {
+            const top = Math.max(0, profileMaxHr ?? 0, ...test.samples.map((s) => s.heartRate ?? 0));
+            return top > 0 ? top : null;
+          })()}
         />
       )}
 

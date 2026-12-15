@@ -2,8 +2,9 @@
 
 Infört 2026-12-15. Koden: `web/src/lib/lactate-thresholds.ts` (förslaget),
 `web/src/lib/threshold-history.ts` (vilka trösklar som gäller vilken dag),
-`web/src/components/ThresholdPanel.tsx` (tolkningen på Laktat), migrationen
-`20261215120000_lactate_test_active.sql`.
+`web/src/lib/zones-from-thresholds.ts` (pulszonerna),
+`web/src/components/ThresholdPanel.tsx` (tolkningen på Laktat), migrationerna
+`20261215120000_lactate_test_active.sql` och `20261215140000_hr_zone_sets_derived.sql`.
 
 ## Fallgropar
 
@@ -21,10 +22,14 @@ Infört 2026-12-15. Koden: `web/src/lib/lactate-thresholds.ts` (förslaget),
   senaste aktiva testet.** Annars hade en ändring där inte fått någon
   verkan. Laktatsidan säger ut när profilen och det senaste testet skiljer
   sig.
-- **Pulszonerna (tid i zon) styrs inte av aktivt test.** De räknas av
-  `compute_lab_zones` mot `hr_zone_sets`, som bara har laboratoriets zoner.
-  Att härleda fem zoner ur LT1 och LT2 vore ett nytt mått. Det måste prövas
-  innan det byggs.
+- **Två zongränser är lånade, inte uppmätta.** Det gäller var Z2 börjar
+  (23 slag under LT1) och bandet runt LT2 (4 under, 3 över). Båda är avlästa
+  ur Aktivitus rapport för 29/9, och ett enda test kan inte skilja "23 slag"
+  från "87 % av LT1" eller "77 % av maxpuls". Zonerna är därför ett förslag
+  som går att justera. Se Pulszoner nedan.
+- **Laboratoriets zoner tas aldrig bort automatiskt.** Bara uppsättningar
+  med `derived = true` försvinner när ett test slutar vara aktivt eller
+  raderas.
 - **Översikten (dashboard) använder profilens trösklar.** Den visar dagens
   pass, och för dem gäller alltid trösklarna nu. Veckans plan mot utfall kan
   ha några dagar före ett test som blev aktivt mitt i veckan. Det är känt
@@ -74,3 +79,33 @@ blir förslaget fel, och därför går det att justera.
     bytet, och det står utskrivet.
   - Graferna över tid ritar varje periods LT-linjer för sig.
   - Fartvyn räknar hela perioden. Den bygger inte på trösklarna.
+
+## Pulszoner
+
+Aktivitus zoner för 29/9 skrevs in för hand ur rapporten: Z1 under 160,
+Z2 160–183, Z3 183–193, Z4 193–200 (Aktivitus T− och T+), Z5 200–207.
+Appen räknade aldrig fram dem, och rapporten säger inte hur Aktivitus gör.
+Mot testet ser strukturen ut så här:
+
+| Gräns | 29/9 | Regel i appen | Ursprung |
+|---|---|---|---|
+| Z2 börjar | 160 | LT1 − 23 | lånad |
+| Z3 börjar | 183 | LT1 | följer av testet |
+| Z4 börjar (T−) | 193 | LT2 − 4 | lånad bredd |
+| Z5 börjar (T+ slutar) | 200 | LT2 + 3 | lånad bredd |
+| Max | 207 | högsta av profilens maxpuls och testets högsta puls | |
+
+Regeln ger exakt Aktivitus zoner när den körs på deras LT1 och LT2.
+
+- När ett test blir aktivt skapas en zonuppsättning (`hr_zone_sets`,
+  `derived = true`) som gäller från testdatumet. Testet pekar på den via
+  `zone_set_id`.
+- Triggern räknar om zontiden på alla pass. `compute_lab_zones` väljer
+  uppsättningen som gällde på passets dag, så de nya zonerna gäller bara
+  framåt. Det kontrollerades 2026-12-15 i en transaktion som rullades
+  tillbaka: passen från den nya uppsättningens datum räknades mot den, de
+  äldre mot den gamla.
+- Panelen Trösklar visar förslaget och fält för varje gräns. Förslaget
+  följer trösklarna i fälten tills någon ändrar en zongräns för hand.
+- Har testet redan en uppsättning, till exempel laboratoriets, visas den
+  som den är. Ändras den uppdateras den på plats.
