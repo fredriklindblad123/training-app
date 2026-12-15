@@ -33,6 +33,18 @@ function otherUnit(input: string): string | null {
   return v.unit === "kmh" ? `${paceTxt(v.kmh)}/km` : `${kmhTxt(v.kmh)} km/h`;
 }
 
+/** Klocktiden för ett stick, minuter som "4:00" eller "4:30". */
+const clock = (min: number) => `${Math.floor(min)}:${String(Math.round((min % 1) * 60)).padStart(2, "0")}`;
+
+/** När sticken tas: i slutet av varje steg, räknat från start (2026-12-15,
+ * begärt — det ska framgå hur lång tid det är mellan mätningarna). */
+function stickLine(stepMin: number | null, steps: number): string | null {
+  if (!stepMin || !Number.isFinite(stepMin) || stepMin <= 0) return null;
+  const n = Math.max(1, steps);
+  const times = Array.from({ length: Math.min(n, 3) }, (_, i) => clock((i + 1) * stepMin));
+  return `Stick i vila före start och sedan i slutet av varje steg: ${times.join(", ")}${n > 3 ? ` … ${clock(n * stepMin)}` : ""}. Stegen går i ett, utan paus.`;
+}
+
 const emptyRow = (label = ""): Row => ({ label, speed: "", hr: "", mmol: "", rpe: "" });
 
 /** Stegen förifyllda efter upplägget från Aktivitus test (STEP_PROTOCOL):
@@ -110,6 +122,14 @@ export function LactateTestForm({
   const [pending, start] = useTransition();
 
   const dayActs = activities.filter((a) => a.date === date);
+  const stickText = kind === "steg" ? stickLine(num(stepMin), rows.filter((r) => r.label !== "Vila").length) : null;
+  const stepHelp = (
+    <span className="text-xs text-[var(--ink-3)]">
+      Förslag {STEP_PROTOCOL.stepMinutes} minuter, samma som testet 29/9: klockan visar steg på fyra minuter utan paus
+      emellan. Håll samma tid från test till test. Steglängden påverkar laktatet, så med en annan tid går testen inte att
+      jämföra.
+    </span>
+  );
   const band = treadmills.find((t) => t.id === treadmillId) ?? null;
   /* Omräkningen till bandets visade fart får en egen kolumn (2026-12-15,
    * begärt), bara när ett mätt band är valt för löpband. min/km visas alltid. */
@@ -196,6 +216,7 @@ export function LactateTestForm({
     return (
       <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
+        {stickText && <p className="pb-1 text-sm text-[var(--ink-2)]">{stickText}</p>}
         <div className="grid grid-cols-4 gap-1.5 text-xs text-[var(--ink-3)]">
           <span>Fart</span>
           <span>Puls</span>
@@ -355,8 +376,12 @@ export function LactateTestForm({
 
       {kind === "steg" && (
         <label className="flex flex-col gap-1 text-sm">
-          Minuter per steg
-          <input value={stepMin} onChange={(e) => setStepMin(e.target.value)} inputMode="decimal" className={`${fieldClass} w-20`} />
+          Tid mellan mätningarna
+          <span className="flex items-center gap-2">
+            <input value={stepMin} onChange={(e) => setStepMin(e.target.value)} inputMode="decimal" className={`${fieldClass} w-20`} />
+            <span className="text-[var(--ink-2)]">minuter per steg</span>
+          </span>
+          {stepHelp}
         </label>
       )}
 
@@ -471,13 +496,18 @@ export function LactateTestForm({
 
       {kind === "steg" && (
         <label className="flex flex-col gap-1 text-sm">
-          Minuter per steg
-          <input value={stepMin} onChange={(e) => setStepMin(e.target.value)} inputMode="decimal" className={`${fieldClass} w-20`} />
+          Tid mellan mätningarna
+          <span className="flex items-center gap-2">
+            <input value={stepMin} onChange={(e) => setStepMin(e.target.value)} inputMode="decimal" className={`${fieldClass} w-20`} />
+            <span className="text-[var(--ink-2)]">minuter per steg</span>
+          </span>
+          {stepHelp}
         </label>
       )}
 
       <div className="flex flex-col gap-2">
         <span className="text-sm">{kind === "steg" ? "Stegen" : "Sticken"}</span>
+        {stickText && <p className="text-sm text-[var(--ink-2)]">{stickText}</p>}
         <div className={`grid ${cols} gap-1.5 text-xs text-[var(--ink-3)]`}>
           <span>{kind === "steg" ? "Steg" : "När"}</span>
           <span>Fart</span>
