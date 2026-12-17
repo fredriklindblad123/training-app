@@ -1,4 +1,4 @@
-import { formatDuration, formatKm, formatPace } from "@/lib/format";
+import { formatDuration, formatKm, formatLapTime, formatPace } from "@/lib/format";
 import { CATEGORY_LABELS, type ActivityCategory } from "@/lib/categories";
 import { qualityRange, SPLIT_CATEGORIES } from "@/lib/quality-split";
 import { LapLactateEditor } from "@/components/LapLactateEditor";
@@ -160,7 +160,7 @@ export function LapSections({ activities, floor }: { activities: LapActivity[]; 
                         >
                           <td className="py-1 pr-3">{edge ?? (s.is_rest ? "vila" : repNr)}</td>
                           <td className="pr-3">{formatKm(dist)}</td>
-                          <td className="pr-3">{formatDuration(dur)}</td>
+                          <td className="pr-3">{formatLapTime(dur)}</td>
                           <td className="pr-3">{paceText(dist, dur)}</td>
                           <td className="pr-3">{s.avg_hr ? Math.round(s.avg_hr) : "–"}</td>
                           <td className={`${lac ? "pr-3" : ""} ${hrEnd != null ? "font-semibold text-[var(--foreground)]" : ""}`}>

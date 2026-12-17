@@ -24,6 +24,27 @@ export function formatDuration(seconds: number | null | undefined): string {
     : `${m}:${String(s).padStart(2, "0")}`;
 }
 
+/** Varv- och reptid med tiondelar: 287.816 → "4:47,8", 30.17 → "30,2",
+ * 3725.4 → "1:02:05,4". Klockan sparar varven på millisekunden, och på ett
+ * 400 m-rep är en hel sekund för grov (begärt 2026-12-17). Avrundar till
+ * närmaste tiondel, som Garmin Connect. */
+export function formatLapTime(seconds: number | null | undefined): string {
+  if (seconds == null || !Number.isFinite(seconds)) return "–";
+  const tenths = Math.round(seconds * 10);
+  const whole = Math.floor(tenths / 10);
+  const t = tenths % 10;
+  const h = Math.floor(whole / 3600);
+  const m = Math.floor((whole % 3600) / 60);
+  const s = whole % 60;
+  const base =
+    h > 0
+      ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+      : m > 0
+        ? `${m}:${String(s).padStart(2, "0")}`
+        : `${s}`;
+  return `${base},${t}`;
+}
+
 export function formatPace(secondsPerKm: number | null | undefined): string {
   if (secondsPerKm == null) return "–";
   // Avrunda till hela sekunder först: 239,7 s gav annars "3:60".

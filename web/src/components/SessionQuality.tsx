@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { SignatureOccurrence, SignatureGroupResult } from "@/lib/session-signature";
 import { CATEGORY_LABELS, categoryColorVar, isActivityCategory } from "@/lib/categories";
 import { formatRaceTime, per400, type RacePace } from "@/lib/race-pace";
+import { formatLapTime } from "@/lib/format";
 
 /* P2.1: passkvalitet för återkommande nyckelpass.
  *
@@ -19,11 +20,7 @@ function dayHref(date: string): string {
   return `/calendar/${y}/${Number(m)}/${Number(d)}`;
 }
 
-function fmtTime(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = seconds - m * 60;
-  return m > 0 ? `${m}:${s.toFixed(1).padStart(4, "0")}` : `${s.toFixed(1)}`;
-}
+const fmtTime = formatLapTime;
 
 function OccurrenceRow({
   occurrence,

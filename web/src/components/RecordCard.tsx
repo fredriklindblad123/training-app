@@ -1,4 +1,4 @@
-import { formatDuration } from "@/lib/format";
+import { formatLapTime } from "@/lib/format";
 
 /* Rekordkortet: det enda stället i appen där en animering förtjänar sin plats.
  *
@@ -48,7 +48,7 @@ export function RecordCard({
         {label}
       </span>
       <span className="display tabular text-[2.75rem] leading-none font-bold text-[var(--foreground)]">
-        {formatDuration(durationSeconds)}
+        {formatLapTime(durationSeconds)}
       </span>
       <span className="tabular text-sm font-medium text-[var(--status-watch-ink)]">
         {`−${gain < 10 ? gain.toFixed(1).replace(".", ",") : Math.round(gain)} s mot ditt förra bästa`}
